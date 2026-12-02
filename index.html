@@ -52,6 +52,14 @@
     }
     input[type="range"] {
       accent-color: #4f46e5;
+      touch-action: none;
+    }
+    #mc-result {
+      min-height: 112px;
+      transition: opacity 0.15s ease;
+    }
+    #pl-auto-advice, #pl-cash-alert, #sim-linked-info, #fee-opt-advice {
+      min-height: 44px;
     }
     .tab-btn.active {
       background-color: #0f172a;
@@ -1798,6 +1806,30 @@
 
       if (window.Chart) Chart.defaults.animation = false;
       const makeChart = (ctx, cfg) => (window.Chart && ctx) ? new Chart(ctx, cfg) : null;
+      let isDraggingRange = false;
+      function upsertChart(key, ctx, cfg) {
+        if (!window.Chart || !ctx) return null;
+        const prev = charts[key];
+        if (prev && prev.canvas === ctx && prev.config && prev.config.type === cfg.type) {
+          prev.data = cfg.data;
+          if (cfg.options) prev.options = cfg.options;
+          prev.update('none');
+          return prev;
+        }
+        if (prev) prev.destroy();
+        charts[key] = new Chart(ctx, cfg);
+        return charts[key];
+      }
+      function preserveAnchorScroll(fn) {
+        const ae = document.activeElement;
+        const shouldPin = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT') && ae.isConnected;
+        const beforeTop = shouldPin ? ae.getBoundingClientRect().top : null;
+        fn();
+        if (shouldPin && ae.isConnected && beforeTop !== null) {
+          const delta = ae.getBoundingClientRect().top - beforeTop;
+          if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+        }
+      }
 
       const STORAGE_KEY = 'dca_pilot_ultimate_public_v1';
       const LEGACY_STORAGE_KEYS = [];
@@ -2930,9 +2962,12 @@
         acHorizon = acHorizon || !opts.skipAutoHorizon;
         clearTimeout(acTimer);
         acTimer = setTimeout(() => {
+          if (isDraggingRange) { scheduleAutoConfig(opts); return; }
           const hz = acHorizon; acHorizon = false;
-          autoConfigurePhases(safeNum(state.phaseTargetYears, 10), getEffectivePhaseTargetTwd(), true, true, true, hz);
-          if (['overview', 'projection'].includes(activeTab)) renderAll();
+          preserveAnchorScroll(() => {
+            autoConfigurePhases(safeNum(state.phaseTargetYears, 10), getEffectivePhaseTargetTwd(), true, true, true, hz);
+            if (['overview', 'projection'].includes(activeTab)) renderAll();
+          });
         }, 450);
       }
       function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -2987,16 +3022,24 @@
       function scheduleMc() {
         const box = document.getElementById('mc-result');
         if (!box || activeTab !== 'projection') return;
-        box.textContent = '蒙地卡羅計算中…';
+        if (!box.innerHTML.trim()) box.innerHTML = '<div class="text-xs text-slate-400 py-6 text-center">蒙地卡羅計算中…</div>';
+        else box.style.opacity = '0.55';
         clearTimeout(mcTimer);
         mcTimer = setTimeout(() => {
+          if (isDraggingRange) { scheduleMc(); return; }
+          const done = (r, note) => {
+            preserveAnchorScroll(() => {
+              renderMcBox(box, r, note);
+              box.style.opacity = '1';
+            });
+          };
           const w = getMcWorker();
           if (w) {
             const cfg = buildMcCfg(1000); cfg.reqId = ++mcReqId;
-            w.onmessage = ev => { if (ev.data && ev.data.reqId === mcReqId && activeTab === 'projection') renderMcBox(box, ev.data, `・Worker ${ev.data.ms}ms`); };
+            w.onmessage = ev => { if (ev.data && ev.data.reqId === mcReqId && activeTab === 'projection') done(ev.data, `・Worker ${ev.data.ms}ms`); };
             w.postMessage(cfg);
-          } else renderMcBox(box, runMonteCarlo(400), '');
-        }, 250);
+          } else done(runMonteCarlo(400), '');
+        }, 280);
       }
       const ADV_FIELDS = [
         ['inflationPct', '通膨率 %/年', 0.1, 0, 20], ['volPct', '年化波動率 %', 1, 0, 80],
@@ -3659,8 +3702,7 @@
         `;
 
         const ctxD = document.getElementById('chart-ov-donut');
-        if (charts.ovDonut) charts.ovDonut.destroy();
-        charts.ovDonut = makeChart(ctxD, {
+        upsertChart('ovDonut', ctxD, {
           type: 'doughnut',
           data: {
             labels: dLabels,
@@ -3697,8 +3739,7 @@
           );
         }
         const ctxG = document.getElementById('chart-ov-growth');
-        if (charts.ovGrowth) charts.ovGrowth.destroy();
-        charts.ovGrowth = makeChart(ctxG, {
+        upsertChart('ovGrowth', ctxG, {
           type: 'line',
           data: { labels: simBase.yearly.map(r => r.year === 0 ? '現在' : `第${r.year}年`), datasets },
           options: {
@@ -4277,8 +4318,7 @@
         const fTw = (y5.twVal / yTot) * 100, fUs = (y5.usVal / yTot) * 100, fCa = (y5.cashVal / yTot) * 100;
 
         const ctxDrift = document.getElementById('chart-dca-drift');
-        if (charts.dcaDrift) charts.dcaDrift.destroy();
-        charts.dcaDrift = makeChart(ctxDrift, {
+        upsertChart('dcaDrift', ctxDrift, {
           type: 'bar',
           data: {
             labels: ['目前資產現況', '依新比率投入 5 年後'],
@@ -4327,8 +4367,7 @@
           : '所選現金池為 0，請先確認現金與預備金設定。';
 
         const ctxRw = document.getElementById('chart-dca-runway');
-        if (charts.dcaRunway) charts.dcaRunway.destroy();
-        charts.dcaRunway = makeChart(ctxRw, {
+        upsertChart('dcaRunway', ctxRw, {
           type: 'line',
           data: {
             labels: rw.points.map(p => p.label),
@@ -5080,8 +5119,7 @@
         }
 
         const ctxPl = document.getElementById('chart-pl-roadmap');
-        if (charts.plRoadmap) charts.plRoadmap.destroy();
-        charts.plRoadmap = makeChart(ctxPl, {
+        upsertChart('plRoadmap', ctxPl, {
           type: 'line',
           data: {
             labels: pts.map(x => x.label),
@@ -5267,8 +5305,7 @@
 
         // Stacked Chart
         const ctxSt = document.getElementById('chart-sim-stacked');
-        if (charts.simStacked) charts.simStacked.destroy();
-        charts.simStacked = makeChart(ctxSt, {
+        upsertChart('simStacked', ctxSt, {
           type: 'bar',
           data: {
             labels: sim.yearly.map(r => r.year === 0 ? '現在' : `第${r.year}年`),
@@ -5286,8 +5323,7 @@
 
         // 3 Scenarios Chart
         const ctxSc = document.getElementById('chart-sim-scenarios');
-        if (charts.simScenarios) charts.simScenarios.destroy();
-        charts.simScenarios = makeChart(ctxSc, {
+        upsertChart('simScenarios', ctxSc, {
           type: 'line',
           data: {
             labels: simBase.yearly.map(r => r.year === 0 ? '現在' : `第${r.year}年`),
@@ -5383,8 +5419,7 @@
         });
 
         const ctxEnd = document.getElementById('chart-sim-end-alloc');
-        if (charts.simEndAlloc) charts.simEndAlloc.destroy();
-        charts.simEndAlloc = makeChart(ctxEnd, {
+        upsertChart('simEndAlloc', ctxEnd, {
           type: 'doughnut',
           data: {
             labels: rows.map(r => `${r.label} (${r.ePct.toFixed(1)}%)`),
@@ -5427,7 +5462,12 @@
 
         // Render Historical Crisis Stress-Test & Retirement Decumulation
         renderCrisisStressPanel(simBase);
-        renderRetirementPanel(simBase, m);
+        if (isDraggingRange && document.activeElement && document.activeElement.id !== 'ret-years-slider') {
+          clearTimeout(window._retDragTimer);
+          window._retDragTimer = setTimeout(() => preserveAnchorScroll(() => renderRetirementPanel(runUnifiedSimulation({ scenario: 'base' }), getPortfolioMetrics())), 220);
+        } else {
+          renderRetirementPanel(simBase, m);
+        }
       }
 
       function renderRetirementPanel(simBase, m) {
@@ -5460,8 +5500,7 @@
         document.getElementById('ret-kpi-p10-sub').textContent = r.p10DepleteYr ? `悲觀情境第 ${r.p10DepleteYr} 年耗盡` : `悲觀情境仍撐滿 ${r.yrs} 年`;
 
         const ctxRet = document.getElementById('chart-sim-retire');
-        if (charts.simRetire) charts.simRetire.destroy();
-        charts.simRetire = makeChart(ctxRet, {
+        upsertChart('simRetire', ctxRet, {
           type: 'line',
           data: {
             labels: r.p50Series.map((_, i) => i === 0 ? '退休起點' : `第${i}年`),
@@ -5503,8 +5542,7 @@
         document.getElementById('crisis-kpi-dipused').textContent = useDip ? `觸發投入 ${rActive.dipCount} 批（${fmtCompactDisp(rActive.dipTotalDeployed)}）` : '未啟用逢低加碼';
 
         const ctxCr = document.getElementById('chart-sim-crisis');
-        if (charts.simCrisis) charts.simCrisis.destroy();
-        charts.simCrisis = makeChart(ctxCr, {
+        upsertChart('simCrisis', ctxCr, {
           type: 'line',
           data: {
             labels: rActive.yearly.map(r => r.year === 0 ? '現在' : `第${r.year}年`),
@@ -5744,6 +5782,19 @@
 
       // ==================== EVENT BINDINGS ====================
       function bindEvents() {
+        // Track range slider dragging globally so heavy async renders wait & never jump viewport
+        document.addEventListener('pointerdown', e => { if (e.target && e.target.type === 'range') isDraggingRange = true; }, { passive: true });
+        document.addEventListener('touchstart', e => { if (e.target && e.target.type === 'range') isDraggingRange = true; }, { passive: true });
+        const endRangeDrag = () => {
+          if (!isDraggingRange) return;
+          isDraggingRange = false;
+        };
+        document.addEventListener('pointerup', endRangeDrag, { passive: true });
+        document.addEventListener('pointercancel', endRangeDrag, { passive: true });
+        document.addEventListener('touchend', endRangeDrag, { passive: true });
+        document.addEventListener('change', e => {
+          if (e.target && e.target.type === 'range') isDraggingRange = false;
+        });
         // Tabs & Jumps
         document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
         document.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.jump)));
@@ -5966,7 +6017,7 @@
           state.monthlyDca = round2(state.monthlyDca / getFx());
           state.monthlyCurrency = 'USD'; saveState(); renderDca(false);
         });
-        document.getElementById('dca-monthly-slider').addEventListener('input', e => { state.monthlyDca = safeNum(e.target.value, 0); syncDownstream({ fromRatios: true }); renderDca(true); });
+        document.getElementById('dca-monthly-slider').addEventListener('input', e => preserveAnchorScroll(() => { state.monthlyDca = safeNum(e.target.value, 0); syncDownstream({ fromRatios: true }); renderDca(true); }));
         document.getElementById('dca-monthly-input').addEventListener('input', e => { state.monthlyDca = safeNum(e.target.value, 0); syncDownstream({ fromRatios: true }); renderDca(true); });
         document.getElementById('dca-quick-chips').addEventListener('click', e => {
           const btn = e.target.closest('[data-dca-delta]');
@@ -5997,7 +6048,7 @@
             else { const h = state.holdings.find(x => x.id === tid); if (h && !h.locked) h.ratio = pct; }
             syncDownstream({ fromRatios: true });
           }
-          renderDca(true);
+          preserveAnchorScroll(() => renderDca(true));
         });
         document.getElementById('dca-sliders-list').addEventListener('click', e => {
           const btn = e.target.closest('[data-action="toggle-lock"]');
@@ -6105,7 +6156,7 @@
           }
           renderDca(true);
         };
-        document.getElementById('slider-rw-months').addEventListener('input', e => applyRwMonths(e.target.value));
+        document.getElementById('slider-rw-months').addEventListener('input', e => preserveAnchorScroll(() => applyRwMonths(e.target.value)));
         document.getElementById('input-rw-months').addEventListener('input', e => applyRwMonths(e.target.value));
 
         // Tab 4: Planner Workshop Controls (synced downstream!)
@@ -6243,8 +6294,8 @@
             syncGoalFromPlanner();
           }
         });
-        document.getElementById('pl-target-years-slider').addEventListener('input', e => autoConfigurePhases(safeNum(e.target.value, 10), getEffectivePhaseTargetTwd(), false, true));
-        document.getElementById('pl-target-years-input').addEventListener('input', e => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 30) autoConfigurePhases(v, getEffectivePhaseTargetTwd(), false, true); });
+        document.getElementById('pl-target-years-slider').addEventListener('input', e => preserveAnchorScroll(() => autoConfigurePhases(safeNum(e.target.value, 10), getEffectivePhaseTargetTwd(), false, true, true)));
+        document.getElementById('pl-target-years-input').addEventListener('input', e => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 30) preserveAnchorScroll(() => autoConfigurePhases(v, getEffectivePhaseTargetTwd(), false, true, true)); });
         document.getElementById('btn-pl-auto-opt').addEventListener('click', () => autoConfigurePhases(state.phaseTargetYears, getEffectivePhaseTargetTwd(), true, false, false, true));
         document.getElementById('chk-pl-auto-rebal').addEventListener('change', e => { state.autoRebalanceOnMonthEdit = e.target.checked; saveState(); });
 
@@ -6434,7 +6485,7 @@
         });
 
         // Plan B & Reverse Goal & Dip-buy
-        document.getElementById('pb-amt-slider').addEventListener('input', e => { state.planB.monthlyDca = safeNum(e.target.value, 0); saveState(); renderPlanner(); });
+        document.getElementById('pb-amt-slider').addEventListener('input', e => preserveAnchorScroll(() => { state.planB.monthlyDca = safeNum(e.target.value, 0); saveState(); renderPlanner(); }));
         [['pb-twcore', 'twCorePct'], ['pb-twdiv', 'twDivPct'], ['pb-uscore', 'usCorePct'], ['pb-usgrowth', 'usGrowthPct']].forEach(([id, k]) => {
           document.getElementById(id).addEventListener('input', e => { state.planB[k] = Math.min(100, safeNum(e.target.value, 0)); saveState(); renderPlanner(); });
         });
@@ -6474,7 +6525,7 @@
           const y = Math.max(1, Math.min(30, Math.round(safeNum(e.target.value, 10))));
           state.revGoalYears = y; state.phaseTargetYears = y; state.projYears = y;
           if (state.autoRebalanceOnMonthEdit !== false && !state.phases.every(p => !!p.locked || !!p.monthsLocked)) {
-            autoConfigurePhases(y, getEffectivePhaseTargetTwd(), false, true, false);
+            preserveAnchorScroll(() => autoConfigurePhases(y, getEffectivePhaseTargetTwd(), false, true, true));
           } else { saveState(); renderPlanner(); }
         });
         document.getElementById('rev-results-grid').addEventListener('click', e => {
@@ -6484,7 +6535,7 @@
           state.monthlyDca = state.monthlyCurrency === 'USD' ? round2(twd / getFx()) : twd;
           syncDownstream({ fromRatios: true }); renderPlanner(); showToast(`已套用目標反推金額 ${fmtDispMoney(twd)}/月`, 'success');
         });
-        document.getElementById('dip-pct-slider').addEventListener('input', e => { state.dipReservePct = safeNum(e.target.value, 30); syncDownstream(); renderPlanner(); });
+        document.getElementById('dip-pct-slider').addEventListener('input', e => preserveAnchorScroll(() => { state.dipReservePct = safeNum(e.target.value, 30); syncDownstream(); renderPlanner(); }));
         document.getElementById('btn-copy-action').addEventListener('click', () => {
           const m = getPortfolioMetrics(), denom = Math.max(100, m.totalRatio || 100);
           const lines = [
@@ -6501,11 +6552,11 @@
           const y = parseInt(e.target.value, 10) || 10;
           state.projYears = y; state.phaseTargetYears = y; state.revGoalYears = y;
           if (state.simSourceMode === 'phases' && state.autoRebalanceOnMonthEdit !== false) {
-            autoConfigurePhases(y, getEffectivePhaseTargetTwd(), false, true, false);
+            preserveAnchorScroll(() => autoConfigurePhases(y, getEffectivePhaseTargetTwd(), false, true, true));
           } else { saveState(); }
-          renderProjection();
+          preserveAnchorScroll(() => renderProjection());
         });
-        document.getElementById('sim-stepup-slider').addEventListener('input', e => { state.stepUpRate = safeNum(e.target.value, 0); syncDownstream(); renderProjection(); });
+        document.getElementById('sim-stepup-slider').addEventListener('input', e => preserveAnchorScroll(() => { state.stepUpRate = safeNum(e.target.value, 0); syncDownstream(); renderProjection(); }));
         document.getElementById('sim-goal-input').addEventListener('input', e => {
           const v = dispToTwd(safeNum(e.target.value, 0));
           const wr = Math.max(0.5, safeNum(state.phaseWithdrawRate, 4.0)) / 100;
@@ -6763,9 +6814,9 @@
         document.getElementById('ret-pension-input').addEventListener('input', e => {
           state.retirePensionMonthly = dispToTwd(safeNum(e.target.value, 25000)); saveState(); renderProjection();
         });
-        document.getElementById('ret-years-slider').addEventListener('input', e => {
-          state.retireYears = Math.max(15, Math.min(40, parseInt(e.target.value, 10) || 30)); saveState(); renderProjection();
-        });
+        document.getElementById('ret-years-slider').addEventListener('input', e => preserveAnchorScroll(() => {
+          state.retireYears = Math.max(15, Math.min(40, parseInt(e.target.value, 10) || 30)); saveState(); renderRetirementPanel(runUnifiedSimulation({ scenario: 'base' }), getPortfolioMetrics());
+        }));
         document.getElementById('ret-start-mode').addEventListener('change', e => {
           state.retireStartMode = e.target.value; saveState(); renderProjection();
         });
