@@ -644,6 +644,8 @@
             <button id="btn-tx-apply-dca" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition">
               <i data-lucide="zap" class="w-3.5 h-3.5"></i> 一鍵執行本月扣款入帳
             </button>
+            <button id="btn-sync-div" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-emerald-800 transition" title="依證交所／公開資訊觀測站（台股）與 Yahoo（美股）配息資料，對照每次除息前持股自動產生股息紀錄">同步官方股息</button>
+            <button id="btn-backfill-fx" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-xs font-bold text-sky-800 transition" title="以臺灣銀行美元即期賣出匯率回填美股交易當日匯率">回填歷史匯率</button>
             <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer transition">
               <i data-lucide="upload" class="w-3.5 h-3.5"></i> 匯入 CSV
               <input id="input-tx-csv" type="file" accept=".csv,text/csv" class="hidden" />
@@ -680,7 +682,11 @@
             <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">成交價／息金額(原幣)</label>
             <input id="tx-price" type="number" min="0" step="any" placeholder="原幣單價或息額" class="w-full bg-white rounded-lg border border-slate-300 px-2 py-1 text-right text-xs font-bold num-tabular" />
           </div>
-          <div class="lg:col-span-2">
+          <div class="lg:col-span-1">
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5" title="買進：手續費（原幣）；美股領息：預扣稅會自動以 30% 扣除">手續費(原幣)</label>
+            <input id="tx-fee" type="number" min="0" step="any" placeholder="0" class="w-full bg-white rounded-lg border border-slate-300 px-2 py-1 text-right text-xs font-bold num-tabular" />
+          </div>
+          <div class="lg:col-span-1">
             <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">備註</label>
             <input id="tx-note" type="text" placeholder="選填" class="w-full bg-white rounded-lg border border-slate-300 px-2 py-1 text-xs" />
           </div>
@@ -1049,9 +1055,9 @@
                 <span id="pl-target-years-lbl" class="text-indigo-700 num-tabular">10 年 (120 月)</span>
               </div>
               <div class="flex items-center gap-2.5">
-                <input id="pl-target-years-slider" type="range" min="1" max="30" step="1" value="10" class="flex-1" />
+                <input id="pl-target-years-slider" type="range" min="1" max="50" step="1" value="10" class="flex-1" />
                 <div class="flex items-center gap-1">
-                  <input id="pl-target-years-input" type="number" min="1" max="30" step="1" value="10"
+                  <input id="pl-target-years-input" type="number" min="1" max="50" step="1" value="10"
                     class="w-16 bg-white rounded-lg border border-indigo-200 px-2 py-1 text-right text-xs font-bold num-tabular" />
                   <span class="text-xs font-semibold text-indigo-900">年</span>
                 </div>
@@ -1191,7 +1197,7 @@
                 <span>目標達成年限</span>
                 <span id="rev-years-lbl" class="text-amber-700 num-tabular">10 年</span>
               </div>
-              <input id="rev-years-slider" type="range" min="1" max="30" step="1" class="w-full mt-2" />
+              <input id="rev-years-slider" type="range" min="1" max="50" step="1" class="w-full mt-2" />
             </div>
           </div>
           <div id="rev-results-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
@@ -1257,7 +1263,7 @@
               <span>模擬年限</span>
               <span id="sim-years-lbl" class="text-indigo-700 num-tabular">10 年</span>
             </div>
-            <input id="sim-years-slider" type="range" min="1" max="30" step="1" value="10" class="w-full" />
+            <input id="sim-years-slider" type="range" min="1" max="50" step="1" value="10" class="w-full" />
           </div>
           <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200">
             <div class="flex justify-between text-xs font-bold text-slate-700 mb-2">
@@ -1803,6 +1809,7 @@
   <script>
     (function () {
       'use strict';
+      const MAX_YEARS = 50;
 
       if (window.Chart) Chart.defaults.animation = false;
       const makeChart = (ctx, cfg) => (window.Chart && ctx) ? new Chart(ctx, cfg) : null;
@@ -1993,7 +2000,7 @@
           crisisPreset: '2008_gfc', crisisStartYr: 1, crisisUseDip: true,
           snapshots: [],
           transactions: [],
-          usMinFeeUsd: 15, overseasWireTwd: 800,
+          usMinFeeUsd: 0, overseasWireTwd: 800,
           retireYears: 30, retireMonthlySpend: 50000, retirePensionMonthly: 20000, retireStrategy: 'fixed', retireStartMode: 'simEnd',
           lastBackupAt: null,
           holdings: []
@@ -2090,7 +2097,7 @@
           ...parsed,
           planB: { ...def.planB, ...(parsed.planB || {}) },
           phases: (Array.isArray(parsed.phases) && parsed.phases.some(p => p && typeof p === 'object'))
-            ? parsed.phases.filter(p => p && typeof p === 'object').slice(0, 9).map(p => ({ ...p, name: String(p.name || '階段'), months: Math.max(1, Math.min(360, Math.round(safeNum(p.months, 12)))), monthlyAmt: safeNum(p.monthlyAmt, 0) }))
+            ? parsed.phases.filter(p => p && typeof p === 'object').slice(0, 9).map(p => ({ ...p, name: String(p.name || '階段'), months: Math.max(1, Math.min(MAX_YEARS * 12, Math.round(safeNum(p.months, 12)))), monthlyAmt: safeNum(p.monthlyAmt, 0) }))
             : def.phases
         };
         merged.ltCustom = (merged.ltCustom && typeof merged.ltCustom === 'object' && !Array.isArray(merged.ltCustom)) ? merged.ltCustom : {};
@@ -2119,6 +2126,9 @@
           avgCost: safeNum(h.avgCost, 0),
           divReceived: safeNum(h.divReceived, 0),
           firstBuyDate: typeof h.firstBuyDate === 'string' ? h.firstBuyDate : '',
+          familyManaged: Boolean(h.familyManaged),
+          priceUpdatedAt: typeof h.priceUpdatedAt === 'string' ? h.priceUpdatedAt : '',
+          priceDate: typeof h.priceDate === 'string' ? h.priceDate : '',
           divYield: h.divYield !== undefined ? Math.min(25, safeNum(h.divYield, 0)) : ((TICKER_CATALOG[String(h.ticker || '').toUpperCase()]?.divYield) ?? (h.market === 'US' ? 1.5 : 3.0)),
           taxRate: h.taxRate !== undefined ? Math.min(50, safeNum(h.taxRate, 0)) : ((TICKER_CATALOG[String(h.ticker || '').toUpperCase()]?.taxRate) ?? (h.market === 'US' ? 30 : 0)),
           payoutFreq: Math.max(1, Math.min(12, Math.round(safeNum(h.payoutFreq ?? TICKER_CATALOG[String(h.ticker || '').toUpperCase()]?.payoutFreq, 4))))
@@ -2165,6 +2175,7 @@
       }
 
       function saveState() {
+        try { applyExchangeCost(); } catch (e) {}
         const json = JSON.stringify(state);
         let stored = false;
         try { localStorage.setItem(STORAGE_KEY, json); stored = true; } catch (e) {}
@@ -2300,7 +2311,9 @@
 
       // ==================== UNIFIED PORTFOLIO & FINANCIAL ENGINE ====================
       function getInflation() { return state.adjustInflation ? Math.max(0, Math.min(20, safeNum(state.inflationPct, 2))) / 100 : 0; }
-      function growthAt(month) { return Math.pow(1 + safeNum(state.stepUpRate, 0) / 100, Math.floor((Math.max(1, month) - 1) / 12)); }
+      function stepUpRealRate() { return (1 + safeNum(state.stepUpRate, 0) / 100) / (1 + getInflation()) - 1; }
+      // 扣除通膨時，月投入的名目增額也一併折現為實質購買力（與報酬率口徑一致）
+      function growthAt(month) { return Math.pow(1 + stepUpRealRate(), Math.floor((Math.max(1, month) - 1) / 12)); }
       function buyFee(h, lump) {
         if (state.costsOn === false) return 0;
         const isUs = h.market === 'US' || h.quoteCurrency === 'USD';
@@ -2382,9 +2395,16 @@
         const catSum = CATEGORIES.reduce((s, c) => s + safeNum(tg[c.key], 0), 0);
         const curByCat = new Map(CATEGORIES.map(c => [c.key, 0]));
         m.holdings.forEach(h => { curByCat.set(h.category, (curByCat.get(h.category) || 0) + h.valTwd); });
-        curByCat.set('現金/定存', m.cashTotal);
+        // 緊急預備金不屬於可配置資產：現金類別只計入扣除預備金後的現金
+        const investableCash = Math.max(0, m.cashTotal - m.emergency);
+        curByCat.set('現金/定存', investableCash);
 
-        const totalCur = m.totalAssets || 1;
+        const totalCur = Math.max(1, m.stockTotal + investableCash);
+        // 類別內建議標的：優先挑定期定額比率最高者（同分時優先 ETF），避免永遠推薦清單第一檔
+        const pickCand = key => {
+          const act = m.activeHoldings.filter(h => h.category === key).sort((a, b) => (safeNum(b.ratio, 0) - safeNum(a.ratio, 0)) || ((/ETF/.test(b.subType || '') ? 1 : 0) - (/ETF/.test(a.subType || '') ? 1 : 0)));
+          return act[0] || m.holdings.find(h => h.category === key);
+        };
         const normFactor = catSum > 0 ? (100 / catSum) : 1;
 
         if (mode === 'incremental') {
@@ -2399,7 +2419,7 @@
           const defSum = deficits.reduce((s, d) => s + d.deficit, 0);
           return deficits.filter(d => d.tPct > 0 || d.curVal > 0).map(d => {
             const allocTwd = defSum > 0 ? bud * (d.deficit / defSum) : 0;
-            const cand = m.activeHoldings.find(h => h.category === d.cat.key) || m.holdings.find(h => h.category === d.cat.key);
+            const cand = pickCand(d.cat.key);
             const feeRate = cand ? buyFee(cand, true) : 0;
             const pxTwd = cand ? (cand.quoteCurrency === 'USD' ? cand.price * m.fx : cand.price) : 0;
             return {
@@ -2419,8 +2439,8 @@
             const curVal = curByCat.get(c.key) || 0;
             const targetVal = totalCur * (tPct / 100);
             let deltaTwd = targetVal - curVal;
-            const inCat = m.holdings.filter(h => h.category === c.key);
-            const cand = deltaTwd < 0 ? inCat.slice().sort((a, b) => b.valTwd - a.valTwd)[0] : (m.activeHoldings.find(h => h.category === c.key) || inCat[0]);
+            const inCat = m.holdings.filter(h => h.category === c.key && !h.familyManaged);
+            const cand = deltaTwd < 0 ? inCat.slice().sort((a, b) => b.valTwd - a.valTwd)[0] : pickCand(c.key);
             if (deltaTwd < 0 && c.key !== '現金/定存' && cand) deltaTwd = Math.max(deltaTwd, -cand.valTwd);
             const isTw = cand && cand.market === 'TW';
             const sellTax = isTw ? (/ETF/.test(cand.subType || '') ? 0.001 : 0.003) : 0;
@@ -2450,7 +2470,7 @@
       function simulateCrisisStress(presetKey, startYr, useDipAmmo) {
         const cr = CRISIS_SCENARIOS[presetKey] || CRISIS_SCENARIOS['2008_gfc'];
         const m = getPortfolioMetrics();
-        const years = Math.max(3, Math.min(30, Math.round(state.projYears || 10)));
+        const years = Math.max(3, Math.min(MAX_YEARS, Math.round(state.projYears || 10)));
         const inflation = getInflation();
         const rCash = Math.pow(1 + ((1 + Math.max(0, safeNum(state.cashYield, 2.0) / 100)) / (1 + inflation) - 1), 1 / 12) - 1;
         const baseSurplus = safeNum(state.monthlySalarySurplus, 0);
@@ -2572,7 +2592,7 @@
           assert(Math.abs(v - closed) < 1e-4, `差距過大: ${v} vs ${closed}`);
         });
 
-        test('2. XIRR 牛頓法收斂驗證（已知 10% 年化）', () => {
+        test('2. XIRR 二分法收斂驗證（已知 10% 年化）', () => {
           const r = calcXirr([
             { amount: -100000, date: new Date('2025-01-01') },
             { amount: 110000, date: new Date('2026-01-01') }
@@ -2787,7 +2807,7 @@
 
       // US Sub-Brokerage Min-Fee vs Overseas Wire Optimizer
       function computeUsFeeOptimization(m) {
-        const minFeeUsd = safeNum(state.usMinFeeUsd, 15);
+        const minFeeUsd = safeNum(state.usMinFeeUsd, 0);
         const wireTwd = safeNum(state.overseasWireTwd, 800);
         const pctFee = safeNum(state.feeUsPct, 0.3) / 100;
         const denom = Math.max(100, m.totalRatio || 100);
@@ -2973,7 +2993,7 @@
       function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
       function buildMcCfg(paths) {
         const m = getPortfolioMetrics();
-        const years = Math.max(1, Math.min(30, Math.round(state.projYears || 10)));
+        const years = Math.max(1, Math.min(MAX_YEARS, Math.round(state.projYears || 10)));
         const delta = state.scenario === 'conservative' ? -2.0 : state.scenario === 'optimistic' ? 2.0 : 0.0;
         const inflation = getInflation();
         const rCash = Math.pow(1 + ((1 + Math.max(0, safeNum(state.cashYield, 2.0) / 100)) / (1 + inflation) - 1), 1 / 12) - 1;
@@ -3003,7 +3023,7 @@
         if (extraInit > 0 && m0Sum <= 0) initCash += extraInit;
         if (state.deployExcessCash && m.dryPowder > 0 && m0Sum > 0) initCash -= m.dryPowder;
         return {
-          paths, years, stepUp: safeNum(state.stepUpRate, 0) / 100,
+          paths, years, stepUp: stepUpRealRate(),
           sigBase: Math.max(0, Math.min(100, safeNum(state.volPct, 15))) / 100 / Math.sqrt(12),
           rCash, usePhases, phases, flatAmt: m.monthlyDcaTwd, flatW, flatCashW, flatIncome: state.flatFunding === 'income',
           surplus: safeNum(state.monthlySalarySurplus, 0), floor: m.cashFloor, deployExcess: !!state.deployExcessCash,
@@ -3058,12 +3078,30 @@
             <label class="text-[11px] text-slate-600 flex items-center gap-2 cursor-pointer"><input type="checkbox" data-adv="costsOn" class="rounded border-slate-300 text-indigo-600"> 計入手續費與美股股利預扣稅</label>
             <label class="text-[11px] text-slate-600">固定月扣款資金來源<select data-adv="flatFunding" class="${inp} mt-0.5"><option value="cash">月薪結餘＋現金（與多階段一致）</option><option value="income">全額來自新增收入</option></select></label>
           </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+            <label class="text-[11px] text-slate-600 sm:col-span-2">自訂美股報價代理（選填，https 開頭，可用 {url} 代表 Yahoo 網址）<input type="text" data-adv-text="quoteProxyUrl" placeholder="例如 https://你的worker.workers.dev/?u={url}" class="${inp}"></label>
+            <label class="text-[11px] text-slate-600 flex items-center gap-2 cursor-pointer"><input type="checkbox" data-adv="allowPublicQuoteProxy" class="rounded border-slate-300 text-indigo-600"> 允許使用公共代理（corsproxy/allorigins）</label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <button type="button" id="btn-calib-fees" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white font-bold">依流水帳校正實際手續費</button>
+            <span id="calib-fees-note" class="text-slate-500">以近 12 個月續投標的成交的實際手續費，回填台股費率、美股費率與每筆固定費</span>
+          </div>
           <div><div class="text-[11px] font-bold text-slate-700 mb-1">目標配置 %（合計 100 才啟用再平衡提醒）</div><div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">${CATEGORIES.map(c => `<label class="text-[10px] text-slate-500">${c.label}<input type="number" min="0" max="100" step="1" data-cat="${c.key}" class="${inp}"></label>`).join('')}</div></div>
           <div><div class="text-[11px] font-bold text-slate-700 mb-1">蒙地卡羅達標機率與回撤壓力測試</div><div id="mc-result" class="text-xs text-slate-600"></div></div>`;
         tab.prepend(host);
         const advMeta = new Map(ADV_FIELDS.map(f => [f[0], { min: f[3], max: f[4] }]));
+        const pxInp = host.querySelector('[data-adv-text="quoteProxyUrl"]'); if (pxInp) pxInp.value = state.quoteProxyUrl || '';
+        const pubChk = host.querySelector('[data-adv="allowPublicQuoteProxy"]'); if (pubChk) pubChk.checked = state.allowPublicQuoteProxy !== false;
+        host.querySelector('#btn-calib-fees').addEventListener('click', () => {
+          const r = calibrateFeesFromLedger();
+          if (!r) { showToast('流水帳中找不到近 12 個月含手續費的定期定額成交', 'warning'); return; }
+          state.feeTwPct = r.twPct; state.feeUsPct = r.usPct; state.usMinFeeUsd = r.usFixed;
+          syncDownstream(); renderAll();
+          showToast(`已依 ${r.n} 筆成交校正：台股 ${r.twPct}%、美股 ${r.usPct}%、美股每筆固定 US$${r.usFixed}`, 'success');
+        });
         host.addEventListener('input', e => {
           const t = e.target, k = t.dataset.adv, c = t.dataset.cat;
+          if (t.dataset.advText) { state[t.dataset.advText] = t.value.trim(); saveState(); return; }
           if (t.type === 'checkbox' || t.tagName === 'SELECT') return;
           if (k) {
             const meta = advMeta.get(k);
@@ -3242,7 +3280,7 @@
        */
       function runUnifiedSimulation(opts = {}) {
         const m = getPortfolioMetrics();
-        const years = Math.max(1, Math.min(30, Math.round(opts.yearsOverride || state.projYears || 10)));
+        const years = Math.max(1, Math.min(MAX_YEARS, Math.round(opts.yearsOverride || state.projYears || 10)));
         const stepUp = safeNum(state.stepUpRate, 0) / 100;
         const scen = opts.scenario || state.scenario || 'base';
         const delta = scen === 'conservative' ? -2.0 : scen === 'optimistic' ? 2.0 : 0.0;
@@ -3361,6 +3399,7 @@
             }
             const curStSum = simHoldings.reduce((s, h) => s + h.val, 0);
             const curTotVal = curStSum + cashVal;
+            if (Array.isArray(opts.trace)) opts.trace.push({ m: globalMonth, inv: curStSum, cash: cashVal, added: cumDcaAdded });
             const extIn = cumPrincipal - prevPrinTwr; prevPrinTwr = cumPrincipal;
             if (prevTotTwr > 0) twrIdx *= Math.max(0.0001, (curTotVal - extIn) / prevTotTwr);
             prevTotTwr = curTotVal;
@@ -3442,6 +3481,9 @@
           points.push({ month: mo, label: `第${mo}月`, remCash, investedValue: investedVal });
         }
         const existingSt = exHoldings.reduce((s, h) => s + h.val, 0);
+        const surplusMo = safeNum(state.monthlySalarySurplus, 0);
+        const netBurn = monthlyOutflow - surplusMo;
+        const withSurplusMonths = netBurn > 0 ? cashPool / netBurn : Infinity;
 
         const now = new Date();
         const endD = new Date(now.getFullYear(), now.getMonth() + Math.ceil(exactMo), 1);
@@ -3452,7 +3494,7 @@
         return {
           cashPool, monthlyOutflow, weightedCagr: wCagr, exactMonths: exactMo, fullMonths: fullMo,
           endDateStr, finalInvestedValue: investedVal, compoundGain: gain, periodRoi: roi,
-          finalTotalStockWithExisting: existingSt + investedVal, points
+          finalTotalStockWithExisting: existingSt + investedVal, points, withSurplusMonths, surplusMo
         };
       }
 
@@ -3505,6 +3547,19 @@
         const ref = lookupCatalog(rawTicker);
 
         if (info.isTW && info.twCode) {
+          // 官方：證交所 OpenAPI 每日收盤行情（一次取全部上市股票/ETF，於同一次更新中快取）
+          try {
+            if (!window.__twseDayAll || Date.now() - window.__twseDayAll.t > 10 * 60 * 1000) {
+              const arr = await fetchJsonTimeout('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', 8000);
+              if (Array.isArray(arr) && arr.length) window.__twseDayAll = { t: Date.now(), map: new Map(arr.map(r => [String(r.Code), r])) };
+            }
+            const r = window.__twseDayAll && window.__twseDayAll.map.get(info.twCode);
+            const close = r ? Number(String(r.ClosingPrice).replace(/,/g, '')) : NaN;
+            if (Number.isFinite(close) && close > 0) {
+              const rd = String(r.Date || ''); const iso = rd.length === 7 ? `${Number(rd.slice(0, 3)) + 1911}-${rd.slice(3, 5)}-${rd.slice(5, 7)}` : '';
+              return { price: round2(close), currency: 'TWD', source: 'live', name: ref ? ref.name : '', priceDate: iso, via: '證交所' };
+            }
+          } catch (e) {}
           try {
             const d = new Date(); d.setDate(d.getDate() - 12);
             const start = d.toISOString().slice(0, 10);
@@ -3512,21 +3567,25 @@
             if (j && Array.isArray(j.data) && j.data.length > 0) {
               const close = Number(j.data[j.data.length - 1].close);
               if (Number.isFinite(close) && close > 0) {
-                return { price: round2(close), currency: 'TWD', source: 'live', name: ref ? ref.name : '' };
+                return { price: round2(close), currency: 'TWD', source: 'live', name: ref ? ref.name : '', priceDate: String(j.data[j.data.length - 1].date || ''), via: 'FinMind' };
               }
             }
           } catch (e) {}
         }
 
         const target = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(info.symbol)}?interval=1d&range=5d`;
-        for (const pUrl of [`https://corsproxy.io/?${encodeURIComponent(target)}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`]) {
+        const ownProxy = String(state.quoteProxyUrl || '').trim();
+        const proxies = [];
+        if (/^https:\/\//.test(ownProxy)) proxies.push(ownProxy.includes('{url}') ? ownProxy.replace('{url}', encodeURIComponent(target)) : ownProxy + encodeURIComponent(target));
+        if (state.allowPublicQuoteProxy !== false) proxies.push(`https://corsproxy.io/?${encodeURIComponent(target)}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`);
+        for (const pUrl of proxies) {
           try {
             const j = await fetchJsonTimeout(pUrl, 5500);
             const meta = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta;
             if (meta) {
               const px = Number(meta.regularMarketPrice || meta.previousClose);
               if (Number.isFinite(px) && px > 0) {
-                return { price: round2(px), currency: String(meta.currency || '').toUpperCase() === 'TWD' ? 'TWD' : 'USD', source: 'live', name: (ref && ref.name) || meta.shortName || '' };
+                return { price: round2(px), currency: String(meta.currency || '').toUpperCase() === 'TWD' ? 'TWD' : 'USD', source: 'live', name: (ref && ref.name) || meta.shortName || '', priceDate: meta.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString().slice(0, 10) : '', via: 'Yahoo' };
               }
             }
           } catch (e) {}
@@ -3575,9 +3634,11 @@
           let liveCnt = 0, refCnt = 0;
           results.forEach(({ h, q }) => {
             if (q && q.price > 0) {
-              if (q.source !== 'live' && h.priceSource !== 'ref' && safeNum(h.price, 0) > 0) return;
+              // 取不到即時價時，不用內建（可能較舊的）參考價覆蓋已有價格
+              if (q.source !== 'live' && safeNum(h.price, 0) > 0) return;
               h.price = q.price;
               h.priceSource = q.source;
+              if (q.source === 'live') { h.priceUpdatedAt = todayStr() + ' ' + nowStamp(); h.priceDate = q.priceDate || ''; h.priceVia = q.via || ''; }
               if (q.source === 'live') liveCnt++; else refCnt++;
             }
           });
@@ -3792,7 +3853,7 @@
         const rw = simulateCashRunway();
         document.getElementById('ov-runway-subtitle').textContent = `以「${state.runwayUseExcessOnly ? '可動用加碼金' : '全部現有現金'}」(${fmtDispMoney(rw.cashPool)}) 依每月 ${fmtDispMoney(rw.monthlyOutflow)} 扣款試算`;
         document.getElementById('ov-runway-months').textContent = Number.isFinite(rw.exactMonths) ? `${rw.exactMonths.toFixed(1)} 個月` : '無上限';
-        document.getElementById('ov-runway-enddate').textContent = `預計用完：${rw.endDateStr}`;
+        document.getElementById('ov-runway-enddate').textContent = `預計用完：${rw.endDateStr}（未計月薪結餘）${rw.surplusMo > 0 ? `；計入每月結餘 ${fmtDispMoney(rw.surplusMo)} 約 ${Number.isFinite(rw.withSurplusMonths) ? rw.withSurplusMonths.toFixed(1) + ' 個月' : '可長期維持'}` : ''}`;
         document.getElementById('ov-runway-cagr').textContent = `${rw.weightedCagr.toFixed(1)}% / 年`;
         document.getElementById('ov-runway-gain').textContent = `${rw.compoundGain >= 0 ? '+' : ''}${fmtDispMoney(rw.compoundGain)}`;
         document.getElementById('ov-runway-roi').textContent = `期間累積報酬 ${rw.periodRoi >= 0 ? '+' : ''}${rw.periodRoi.toFixed(1)}%`;
@@ -3809,7 +3870,9 @@
         const tg = state.catTargets || {};
         if (Math.abs(CATEGORIES.reduce((s, c) => s + safeNum(tg[c.key], 0), 0) - 100) < 0.5) {
           const thr = safeNum(state.rebalThrPct, 5), off = [];
-          catMap.forEach(c => { const dev = (c.cur / curTot) * 100 - safeNum(tg[c.key], 0); if (Math.abs(dev) > thr) off.push(`${c.label}${dev > 0 ? '超配' : '低配'} ${Math.abs(dev).toFixed(1)} 點`); });
+          // 與再平衡下單表一致：現金類別扣除緊急預備金後才列入配置比較
+          const invCash = Math.max(0, m.cashTotal - m.emergency), invTot = Math.max(1, m.stockTotal + invCash);
+          catMap.forEach(c => { const curV = c.key === '現金/定存' ? c.cur - m.cashTotal + invCash : c.cur; const dev = (curV / invTot) * 100 - safeNum(tg[c.key], 0); if (Math.abs(dev) > thr) off.push(`${c.label}${dev > 0 ? '超配' : '低配'} ${Math.abs(dev).toFixed(1)} 點`); });
           diags.push(off.length ? { cls: 'bg-amber-50 border-amber-200 text-amber-900', txt: `再平衡提醒：${off.join('、')}。建議新增資金優先投入低配類別，必要時再賣出超配部位。` } : { cls: 'bg-emerald-50 border-emerald-200 text-emerald-900', txt: '資產配置與目標偏離在門檻內，無需再平衡。' });
         }
         document.getElementById('ov-diagnostics').innerHTML = diags.map(d => `<div class="px-3 py-2 rounded-xl border text-xs font-medium ${d.cls}">${d.txt}</div>`).join('');
@@ -3941,6 +4004,8 @@
                     <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold num-tabular ml-1">
                       <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">現值 ${fmtDispMoney(h.valTwd)} (${sharePct.toFixed(1)}%)</span>
                       <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">年化 ${h.cagr.toFixed(1)}%</span>
+                      <span class="px-2 py-0.5 rounded-md ${h.priceSource === 'live' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">${h.priceSource === 'live' ? '收盤' : '參考價'} ${escapeHtml(h.priceDate || '')}</span>
+                      ${h.familyManaged ? '<span class="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700">家人代操・僅納入庫存</span>' : ''}
                       <span class="px-2 py-0.5 rounded-md ${isPaused ? 'bg-slate-200 text-slate-600' : 'bg-teal-50 text-teal-700'}">${isPaused ? '僅持有' : `定額 ${h.ratio.toFixed(1)}%`}</span>
                     </div>
                   ` : ''}
@@ -3950,6 +4015,7 @@
                       class="px-2 py-1 rounded-full text-[11px] font-bold border transition ${isPaused ? 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200' : 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100'}">
                       ${isPaused ? '不續投・僅持有' : '定期定額中'}
                     </button>
+                    ${isPaused ? `<button type="button" data-action="toggle-family" data-id="${h.id}" class="px-2 py-1 rounded-full text-[11px] font-bold border transition ${h.familyManaged ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-white text-slate-400 border-slate-200 hover:text-slate-700'}" title="家人代操的持股只納入庫存與股息，不產生停利或賣出建議">${h.familyManaged ? '家人代操' : '自行管理'}</button>` : ''}
                     <button type="button" data-action="move-up" data-id="${h.id}" class="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700" title="上移"><i data-lucide="chevron-up" class="w-3.5 h-3.5"></i></button>
                     <button type="button" data-action="move-down" data-id="${h.id}" class="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700" title="下移"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></button>
                     <button type="button" data-action="refresh-one" data-id="${h.id}" class="p-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="更新此檔股價"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i></button>
@@ -4054,7 +4120,7 @@
         if (tpInput && document.activeElement !== tpInput) tpInput.value = safeNum(state.takeProfitPct, 30);
         const tpThr = safeNum(state.takeProfitPct, 30);
         let costTotTwd = 0, valWithCostTwd = 0, divRecTotTwd = 0, costCount = 0;
-        const tpHits = [];
+        const tpHits = [], famHits = [];
         const xirrFlows = []; let xirrTerm = 0;
         const today = new Date();
 
@@ -4068,7 +4134,14 @@
             valWithCostTwd += h.valTwd;
             costCount++;
             const uPct = cTwd > 0 ? ((h.valTwd - cTwd) / cTwd) * 100 : 0;
-            if (uPct >= tpThr) tpHits.push(`${h.ticker} (+${uPct.toFixed(1)}%)`);
+            if (uPct >= tpThr && !h.familyManaged) tpHits.push(`${h.ticker} (+${uPct.toFixed(1)}%)`);
+            // 家人代操：不做一般停利提醒，只在「影響很大」時低頻提醒（大幅獲利且部位夠大，或大幅虧損）
+            if (h.familyManaged) {
+              const posPct = m.totalAssets > 0 ? h.valTwd / m.totalAssets * 100 : 0;
+              const gThr = safeNum(state.familyGainAlertPct, 200), cThr = safeNum(state.familyConcAlertPct, 10);
+              if (uPct >= gThr && posPct >= cThr) famHits.push(`${h.ticker} 帳面 +${uPct.toFixed(0)}%、佔總資產 ${posPct.toFixed(1)}%，可考慮與家人討論部分落袋`);
+              else if (uPct <= -40 && posPct >= 3) famHits.push(`${h.ticker} 帳面 ${uPct.toFixed(0)}%、佔總資產 ${posPct.toFixed(1)}%，虧損擴大值得留意`);
+            }
             const buyDate = h.firstBuyDate ? new Date(h.firstBuyDate) : null;
             if (buyDate && !isNaN(buyDate.getTime()) && buyDate < today) {
               xirrFlows.push({ amount: -cTwd, date: buyDate }); xirrTerm += h.valTwd + divTwd;
@@ -4091,8 +4164,9 @@
           document.getElementById('pf-perf-totalret').textContent = `${totRet >= 0 ? '+' : ''}${fmtDispMoney(totRet)} (${totRetPct >= 0 ? '+' : ''}${totRetPct.toFixed(1)}%)`;
           const txs = Array.isArray(state.transactions) ? state.transactions : [];
           if (txs.length >= 1) {
-            const txFlows = txs.map(t => {
-              const twd = t.currency === 'USD' ? safeNum(t.totalNative, 0) * m.fx : safeNum(t.totalNative, 0);
+            const txFlows = txs.filter(t => !t.pending).map(t => {
+              const fxT = t.currency === 'USD' ? (safeNum(t.fx, 0) > 10 ? safeNum(t.fx, 0) : m.fx) : 1;
+              const twd = safeNum(t.totalNative, 0) * fxT;
               return { amount: t.type === 'buy' ? -twd : twd, date: new Date(t.date) };
             }).filter(f => !isNaN(f.date.getTime()) && f.amount !== 0);
             const cov = {}; txs.forEach(t => { cov[t.ticker] = (cov[t.ticker] || 0) + (t.type === 'buy' ? safeNum(t.shares, 0) : t.type === 'sell' ? -safeNum(t.shares, 0) : 0); });
@@ -4101,7 +4175,7 @@
             txFlows.sort((a, b) => a.date - b.date);
             const xrTx = calcXirr(txFlows);
             document.getElementById('pf-perf-xirr').textContent = xrTx !== null ? `${(xrTx * 100) >= 0 ? '+' : ''}${(xrTx * 100).toFixed(1)}% / 年` : '待累積跨期交易';
-            document.getElementById('pf-perf-xirr-sub').textContent = `精確逐筆 XIRR（${txs.length} 筆流水帳，僅計流水帳涵蓋之持股）`;
+            document.getElementById('pf-perf-xirr-sub').textContent = `精確逐筆 XIRR（${txs.length} 筆流水帳，含已入帳股息；美股以成交當時匯率${txs.some(t => t.currency === 'USD' && !(safeNum(t.fx, 0) > 10)) ? '，缺匯率者以今日匯率估' : ''}）`;
           } else if (xirrFlows.length > 0) {
             xirrFlows.push({ amount: xirrTerm, date: today });
             xirrFlows.sort((a, b) => a.date - b.date);
@@ -4122,6 +4196,9 @@
         document.getElementById('pf-tp-alerts').innerHTML = tpHits.length
           ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold">🎯 停利參考（帳面獲利 ≥ ${tpThr}%）：${tpHits.join('、')}</span>`
           : `<span class="text-slate-400">目前無標的觸及 +${tpThr}% 帳面停利提醒門檻。</span>`;
+        document.getElementById('pf-tp-alerts').innerHTML += famHits.length
+          ? `<div class="mt-1.5"><span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-900 font-bold">家人代操・重大提醒（帳面獲利 ≥ ${safeNum(state.familyGainAlertPct, 200)}% 且佔總資產 ≥ ${safeNum(state.familyConcAlertPct, 10)}%，或虧損 ≥ 40%）：${famHits.join('；')}</span></div>`
+          : (state.holdings.some(h => h.familyManaged) ? `<div class="mt-1.5 text-slate-400">家人代操持股：目前沒有需要特別討論的重大變化（不做一般停利提醒）。</div>` : '');
 
         // Render Dividend & Tax Summary
         const twTaxSel = document.getElementById('pf-tw-tax-mode');
@@ -4168,12 +4245,16 @@
               <td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badge}">${lbl}</span></td>
               <td class="py-1.5 px-2 font-bold text-slate-900">${escapeHtml(t.ticker)}</td>
               <td class="py-1.5 px-2 text-right">${t.type === 'div' ? '-' : fmtShares(t.shares)}</td>
-              <td class="py-1.5 px-2 text-right font-bold">${fmtNativeMoney(t.totalNative, t.currency)}${t.type !== 'div' ? ` <span class="text-[10px] font-normal text-slate-400">(@${fmtPrice(t.price)})</span>` : ''}</td>
+              <td class="py-1.5 px-2 text-right font-bold">${fmtNativeMoney(t.totalNative, t.currency)}${t.type !== 'div' ? ` <span class="text-[10px] font-normal text-slate-400">(@${fmtPrice(t.price)})</span>` : ` <span class="text-[10px] font-normal text-slate-400">(${t.perShare ? `每股 ${t.perShare} × ${fmtShares(t.sharesHeld)} 股` : ''}${t.taxNative ? `・扣稅 ${fmtNativeMoney(t.taxNative, t.currency)}` : ''}${t.pending ? '・待發放' : ''})</span>`}</td>
               <td class="py-1.5 px-2 text-slate-500 truncate max-w-[140px]">${escapeHtml(t.note || '-')}</td>
               <td class="py-1.5 pl-2 text-right"><button type="button" data-del-tx="${realIdx}" class="text-slate-400 hover:text-rose-600 font-bold px-1.5 py-0.5 rounded hover:bg-rose-50">刪除</button></td>
             </tr>
           `;
-        }).join('') : '<tr><td colspan="7" class="py-6 text-center text-slate-400">尚無交易明細，可點擊「一鍵執行本月扣款入帳」或手動新增紀錄以啟用精確逐筆 XIRR。</td></tr>';
+        }).join('') + (() => {
+          const miss = reconcileReport();
+          return `<tr><td colspan="7" class="pt-2 text-[11px] ${miss.length ? 'text-rose-600 font-bold' : 'text-emerald-700'}">對帳：${miss.length ? miss.map(x => `${escapeHtml(x.h.ticker)} 持股 ${fmtShares(x.h.shares)} ≠ 流水帳 ${fmtShares(x.p.shares)}`).join('；') : `${state.holdings.length} 檔持股股數與流水帳完全一致`}</td></tr>`;
+        })() : '<tr><td colspan="7" class="py-6 text-center text-slate-400">尚無交易明細，可點擊「一鍵執行本月扣款入帳」或手動新增紀錄以啟用精確逐筆 XIRR。</td></tr>';
+        renderFxExchangeCard();
       }
 
       // ==================== RENDER: TAB 3 DCA & RUNWAY ====================
@@ -4348,7 +4429,7 @@
           b.className = active ? 'runway-mode-btn px-2.5 py-1 rounded-lg text-xs font-bold transition bg-white text-slate-900 shadow-xs' : 'runway-mode-btn px-2.5 py-1 rounded-lg text-xs font-bold transition text-slate-600';
         });
         document.getElementById('dca-rw-months').textContent = Number.isFinite(rw.exactMonths) ? `${rw.exactMonths.toFixed(1)} 個月` : '無上限';
-        document.getElementById('dca-rw-enddate').textContent = `約 ${rw.fullMonths} 完整月 · 預計用完：${rw.endDateStr}`;
+        document.getElementById('dca-rw-enddate').textContent = `約 ${rw.fullMonths} 完整月 · 預計用完：${rw.endDateStr}（未計月薪結餘）${rw.surplusMo > 0 ? ` · 計入結餘約 ${Number.isFinite(rw.withSurplusMonths) ? rw.withSurplusMonths.toFixed(1) + ' 個月' : '可長期維持'}` : ''}`;
         document.getElementById('dca-rw-gain').textContent = `${rw.compoundGain >= 0 ? '+' : ''}${fmtDispMoney(rw.compoundGain)}`;
         document.getElementById('dca-rw-roi').textContent = `累積漲幅 ${rw.periodRoi >= 0 ? '+' : ''}${rw.periodRoi.toFixed(1)}%（年化 ${rw.weightedCagr.toFixed(1)}%）`;
         document.getElementById('dca-rw-final').textContent = fmtDispMoney(rw.finalInvestedValue);
@@ -4524,7 +4605,7 @@
         const rCash = Math.pow(1 + ((1 + Math.max(0, safeNum(state.cashYield, 2.0) / 100)) / (1 + inflation) - 1), 1 / 12) - 1;
         const surplus = safeNum(state.monthlySalarySurplus, 0);
 
-        const mArr = phases.map(p => Math.max(1, Math.min(360, Math.round(safeNum(p.months, 12)))));
+        const mArr = phases.map(p => Math.max(1, Math.min(MAX_YEARS * 12, Math.round(safeNum(p.months, 12)))));
         if (!keepCustomMonths) {
           const desiredTotal = Math.max(N, Math.round(targetYears * 12));
           const unlocked = [];
@@ -4578,7 +4659,7 @@
         });
 
         if (!keepCustomMonths) {
-          const y = Math.max(1, Math.min(30, Math.round(targetYears)));
+          const y = Math.max(1, Math.min(MAX_YEARS, Math.round(targetYears)));
           state.phaseTargetYears = y; state.projYears = y; state.revGoalYears = y;
         }
         if (state.phaseTargetMode !== 'cashflow') state.phaseTargetAsset = targetAssetTwd;
@@ -4592,7 +4673,7 @@
         }
 
         // Read updated months after potential horizon snap
-        const effMonths = state.phases.map(p => Math.max(1, Math.min(360, Math.round(safeNum(p.months, 12)))));
+        const effMonths = state.phases.map(p => Math.max(1, Math.min(MAX_YEARS * 12, Math.round(safeNum(p.months, 12)))));
         let finalAmts = [...maxSafe];
         const isMinCashMode = state.paceMode === 'min_cash';
 
@@ -4714,7 +4795,7 @@
           pHoldings.forEach(ph => { ph.val += m.dryPowder * ((firstWMap[ph.id] || 0) / firstWSum); });
         }
 
-        const MAX_MO = 360;
+        const MAX_MO = MAX_YEARS * 12;
         let hitMonth = null;
         let curMo = 0;
         let lastStageMeta = null;
@@ -4759,7 +4840,7 @@
         const desiredMo = hitCapped
           ? Math.max(minAllowedMo, MAX_MO)
           : Math.min(MAX_MO, Math.max(minAllowedMo, Math.max(1, Math.ceil(hitMonth / 12)) * 12));
-        const newYrs = Math.max(1, Math.min(30, Math.ceil(desiredMo / 12)));
+        const newYrs = Math.max(1, Math.min(MAX_YEARS, Math.ceil(desiredMo / 12)));
 
         if (newYrs === curTotalYrs || desiredMo === curTotalMo) return false;
 
@@ -4875,7 +4956,7 @@
           ? `換算目標總資產（含現金）：${fmtDispMoney(getEffectivePhaseTargetTwd())}`
           : `換算目標投資部位（不含現金）：${fmtDispMoney(getEffectivePhaseTargetTwd())}`;
 
-        const ptYr = Math.max(1, Math.min(30, Math.round(safeNum(state.phaseTargetYears, 10))));
+        const ptYr = Math.max(1, Math.min(MAX_YEARS, Math.round(safeNum(state.phaseTargetYears, 10))));
         const allMoLocked = phases.length > 0 && phases.every(p => !!p.locked || !!p.monthsLocked);
         const sPtYr = document.getElementById('pl-target-years-slider');
         const iPtYr = document.getElementById('pl-target-years-input');
@@ -4926,7 +5007,7 @@
                       <label class="text-[10px] font-semibold text-slate-600">持續月數</label>
                       <button type="button" data-pl-lockmo="${idx}" ${disAll} class="px-1 py-0.5 rounded text-[9px] font-bold border transition ${isMoLocked ? 'bg-indigo-100 border-indigo-400 text-indigo-800' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-100'} disabled:opacity-60 disabled:cursor-not-allowed">${p.monthsLocked ? '🔒鎖月' : '鎖月'}</button>
                     </div>
-                    <input data-pfield="months" data-idx="${idx}" type="number" min="1" max="360" value="${p.months}" ${disMo} class="w-full rounded-lg border px-2 py-1 text-xs font-bold num-tabular ${isMoLocked ? 'bg-slate-100 border-indigo-200 text-slate-600 cursor-not-allowed' : 'bg-white border-slate-300'}" />
+                    <input data-pfield="months" data-idx="${idx}" type="number" min="1" max="600" value="${p.months}" ${disMo} class="w-full rounded-lg border px-2 py-1 text-xs font-bold num-tabular ${isMoLocked ? 'bg-slate-100 border-indigo-200 text-slate-600 cursor-not-allowed' : 'bg-white border-slate-300'}" />
                   </div>
                   <div>
                     <label class="block text-[10px] font-semibold text-slate-600 mb-1">每月投入 (<span class="js-curr-code">${state.currency}</span>)</label>
@@ -5159,8 +5240,31 @@
         const pbCagr = (safeNum(pb.twCorePct) * cTwCore + safeNum(pb.twDivPct) * cTwDiv + safeNum(pb.usCorePct) * cUsCore + safeNum(pb.usGrowthPct) * cUsGrow) / (pbSum || 100);
 
         // Unified End-of-Month Compounding matching Main Engine (with buyFee, US withholding tax & FX drift)!
+        // 資金可行性：可動用銀彈（扣預備金與逢低保留）＋每月薪資結餘，能撐幾個月的扣款
+        const abSurplus = safeNum(state.monthlySalarySurplus, 0);
+        const fundMonths = amt => { const burn = amt - abSurplus; return burn <= 0 ? Infinity : Math.max(0, m.dryPowder) / burn; };
         function endOfMonthFv(monthlyAmt, annCagrPct, yrs, usShareFrac) {
           const n = yrs * 12;
+          // 現金耗盡後，扣款降為每月薪資結餘（與工作坊現金底線一致），不再假設全程足額扣款
+          const fm = fundMonths(monthlyAmt);
+          if (Number.isFinite(fm) && fm < n) {
+            const k = Math.floor(fm);
+            const rTw0 = holdingRealMo({ cagr: annCagrPct, market: 'TW', quoteCurrency: 'TWD' }, scenDelta);
+            const rUs0 = holdingRealMo({ cagr: annCagrPct, market: 'US', quoteCurrency: 'USD' }, scenDelta);
+            const usF0 = Math.max(0, Math.min(1, usShareFrac));
+            const fTw0 = buyFee({ market: 'TW', quoteCurrency: 'TWD' }), fUs0 = buyFee({ market: 'US', quoteCurrency: 'USD' });
+            let v0 = 0; m.holdings.forEach(h => { v0 += h.valTwd * Math.pow(1 + holdingRealMo(h, scenDelta), n); });
+            let tw = 0, us = 0, cashLeft = Math.max(0, m.dryPowder);
+            for (let t = 1; t <= n; t++) {
+              const want = monthlyAmt;
+              const avail = cashLeft + abSurplus;
+              const c = Math.min(want, avail);
+              cashLeft = Math.max(0, avail - c);
+              tw = tw * (1 + rTw0) + c * (1 - usF0) * (1 - fTw0);
+              us = us * (1 + rUs0) + c * usF0 * (1 - fUs0);
+            }
+            return v0 + tw + us;
+          }
           let v = 0;
           m.holdings.forEach(h => { v += h.valTwd * Math.pow(1 + holdingRealMo(h, scenDelta), n); });
           const usF = Math.max(0, Math.min(1, usShareFrac));
@@ -5182,6 +5286,7 @@
         document.getElementById('pb-compare-tbody').innerHTML = `
           <tr><td class="py-2 pr-2 font-semibold text-slate-700">每月定期定額</td><td class="py-2 px-2 text-right font-bold text-indigo-700">${fmtDispMoney(curDca)}</td><td class="py-2 px-2 text-right font-bold text-purple-700">${fmtDispMoney(pb.monthlyDca)}</td><td class="py-2 pl-2 text-right">${fmtDiff(pb.monthlyDca - curDca)}</td></tr>
           <tr><td class="py-2 pr-2 font-semibold text-slate-700">動態加權年化報酬</td><td class="py-2 px-2 text-right font-bold">${m.weightedActiveCagr.toFixed(1)}%</td><td class="py-2 px-2 text-right font-bold">${pbCagr.toFixed(1)}%</td><td class="py-2 pl-2 text-right">${fmtDiff(pbCagr - m.weightedActiveCagr, '%')}</td></tr>
+          <tr><td class="py-2 pr-2 font-semibold text-slate-700">資金可支撐月數<div class="text-[10px] font-normal text-slate-400">可動用銀彈＋月薪結餘，耗盡後改以結餘扣款</div></td><td class="py-2 px-2 text-right font-bold ${Number.isFinite(fundMonths(curDca * stockFracPl)) && fundMonths(curDca * stockFracPl) < 120 ? 'text-rose-600' : 'text-emerald-700'}">${Number.isFinite(fundMonths(curDca * stockFracPl)) ? fundMonths(curDca * stockFracPl).toFixed(1) + ' 個月' : '可長期維持'}</td><td class="py-2 px-2 text-right font-bold ${Number.isFinite(fundMonths(pb.monthlyDca)) && fundMonths(pb.monthlyDca) < 120 ? 'text-rose-600' : 'text-emerald-700'}">${Number.isFinite(fundMonths(pb.monthlyDca)) ? fundMonths(pb.monthlyDca).toFixed(1) + ' 個月' : '可長期維持'}</td><td class="py-2 pl-2 text-right text-slate-400">-</td></tr>
           <tr><td class="py-2 pr-2 font-semibold text-slate-700">5 年後預估股票市值</td><td class="py-2 px-2 text-right font-bold">${fmtDispMoney(a5)}</td><td class="py-2 px-2 text-right font-bold">${fmtDispMoney(b5)}</td><td class="py-2 pl-2 text-right">${fmtDiff(b5 - a5)}</td></tr>
           <tr><td class="py-2 pr-2 font-semibold text-slate-700">10 年後預估股票市值</td><td class="py-2 px-2 text-right font-bold">${fmtDispMoney(a10)}</td><td class="py-2 px-2 text-right font-bold">${fmtDispMoney(b10)}</td><td class="py-2 pl-2 text-right">${fmtDiff(b10 - a10)}</td></tr>
         `;
@@ -5631,7 +5736,7 @@
         if (activeTab === 'overview') renderOverview();
         else if (activeTab === 'portfolio') renderPortfolio();
         else if (activeTab === 'dca') renderDca(false);
-        else if (activeTab === 'planner') renderPlanner();
+        else if (activeTab === 'planner') { renderPlanner(); renderPlanTrack(); }
         else if (activeTab === 'projection') renderProjection();
         else if (activeTab === 'blueprint') renderBlueprint();
         if (window.lucide) lucide.createIcons();
@@ -5889,6 +5994,7 @@
           const act = btn.dataset.action;
 
           if (act === 'toggle-collapse') { h.collapsed = !h.collapsed; saveState(); renderPortfolio(); }
+          else if (act === 'toggle-family') { h.familyManaged = !h.familyManaged; saveState(); renderPortfolio(); showToast(h.familyManaged ? `「${h.ticker}」標為家人代操：只納入庫存，不再出停利／賣出建議` : `「${h.ticker}」改為自行管理`, 'info'); }
           else if (act === 'toggle-dca') {
             h.dcaActive = h.dcaActive === false;
             if (!h.dcaActive) { h.ratio = 0; h.dcaNativeAmt = 0; h.locked = false; }
@@ -6178,11 +6284,11 @@
 
           // Guardrail: when all existing stages are locked/monthsLocked, prevent silent horizon expansion and let user choose!
           if (allExistingLocked) {
-            if (curTotalMo >= 360) {
+            if (curTotalMo >= MAX_YEARS * 12) {
               showToast('⚠️ 所有既有階段皆已鎖定／鎖月且已達 30 年上限，請先解鎖至少一個階段再新增', 'warning', null, 'add-phase');
               return;
             }
-            const addMo = Math.min(12, 360 - curTotalMo);
+            const addMo = Math.min(12, MAX_YEARS * 12 - curTotalMo);
             showToast(
               `⚠️ 既有階段已全部鎖定／鎖月，無法自動均分月數！請先解鎖任一階段，或點擊右側額外追加 ${addMo} 個月（總年限將延長）`,
               'warning',
@@ -6198,7 +6304,7 @@
                   syncCurrentDca: false
                 });
                 const totM = state.phases.reduce((s, p) => s + Math.max(1, Math.round(safeNum(p.months, 1))), 0);
-                const totY = Math.max(1, Math.min(30, Math.round(totM / 12)));
+                const totY = Math.max(1, Math.min(MAX_YEARS, Math.round(totM / 12)));
                 state.phaseTargetYears = totY; state.projYears = totY; state.revGoalYears = totY;
                 delete document.getElementById('pl-phases-grid').dataset.rendered;
                 syncDownstream(); renderPlanner();
@@ -6239,7 +6345,7 @@
           }
 
           const newTotMo = state.phases.reduce((s, p) => s + Math.max(1, Math.round(safeNum(p.months, 1))), 0);
-          const newTotY = Math.max(1, Math.min(30, Math.round(newTotMo / 12)));
+          const newTotY = Math.max(1, Math.min(MAX_YEARS, Math.round(newTotMo / 12)));
           state.phaseTargetYears = newTotY; state.projYears = newTotY; state.revGoalYears = newTotY;
 
           delete document.getElementById('pl-phases-grid').dataset.rendered;
@@ -6295,7 +6401,7 @@
           }
         });
         document.getElementById('pl-target-years-slider').addEventListener('input', e => preserveAnchorScroll(() => autoConfigurePhases(safeNum(e.target.value, 10), getEffectivePhaseTargetTwd(), false, true, true)));
-        document.getElementById('pl-target-years-input').addEventListener('input', e => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 30) preserveAnchorScroll(() => autoConfigurePhases(v, getEffectivePhaseTargetTwd(), false, true, true)); });
+        document.getElementById('pl-target-years-input').addEventListener('input', e => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= MAX_YEARS) preserveAnchorScroll(() => autoConfigurePhases(v, getEffectivePhaseTargetTwd(), false, true, true)); });
         document.getElementById('btn-pl-auto-opt').addEventListener('click', () => autoConfigurePhases(state.phaseTargetYears, getEffectivePhaseTargetTwd(), true, false, false, true));
         document.getElementById('chk-pl-auto-rebal').addEventListener('change', e => { state.autoRebalanceOnMonthEdit = e.target.checked; saveState(); });
 
@@ -6325,7 +6431,7 @@
           const f = inp.dataset.pfield;
           if (f === 'name') { p.name = inp.value; saveState(); return; }
           else if (f === 'months') {
-            const rawMo = Math.max(1, Math.min(360, Math.round(safeNum(inp.value, 1))));
+            const rawMo = Math.max(1, Math.min(MAX_YEARS * 12, Math.round(safeNum(inp.value, 1))));
             const targetTotalMo = Math.max(state.phases.length, Math.round(safeNum(state.phaseTargetYears, 10) * 12));
             const otherUnlocked = state.phases
               .map((x, i) => i)
@@ -6364,7 +6470,7 @@
               });
             } else {
               p.months = rawMo;
-              const totY = Math.max(1, Math.min(30, Math.round(state.phases.reduce((s, x) => s + safeNum(x.months, 12), 0) / 12)));
+              const totY = Math.max(1, Math.min(MAX_YEARS, Math.round(state.phases.reduce((s, x) => s + safeNum(x.months, 12), 0) / 12)));
               state.phaseTargetYears = totY; state.projYears = totY; state.revGoalYears = totY;
             }
             syncDownstream({ skipAutoHorizon: true }); renderPlanner();
@@ -6466,10 +6572,10 @@
               const baseAdd = Math.floor(removedMo / remUnlocked.length);
               const extraAdd = removedMo % remUnlocked.length;
               remUnlocked.forEach((uIdx, k) => {
-                state.phases[uIdx].months = Math.min(360, Math.max(1, Math.round(safeNum(state.phases[uIdx].months, 1))) + baseAdd + (k < extraAdd ? 1 : 0));
+                state.phases[uIdx].months = Math.min(MAX_YEARS * 12, Math.max(1, Math.round(safeNum(state.phases[uIdx].months, 1))) + baseAdd + (k < extraAdd ? 1 : 0));
               });
             }
-            const totY = Math.max(1, Math.min(30, Math.round(state.phases.reduce((s, x) => s + safeNum(x.months, 12), 0) / 12)));
+            const totY = Math.max(1, Math.min(MAX_YEARS, Math.round(state.phases.reduce((s, x) => s + safeNum(x.months, 12), 0) / 12)));
             state.phaseTargetYears = totY; state.projYears = totY; state.revGoalYears = totY;
             delete plGrid.dataset.rendered; syncDownstream(); renderPlanner();
           } else if (ap) {
@@ -6522,7 +6628,7 @@
           syncDownstream(); renderPlanner();
         });
         document.getElementById('rev-years-slider').addEventListener('input', e => {
-          const y = Math.max(1, Math.min(30, Math.round(safeNum(e.target.value, 10))));
+          const y = Math.max(1, Math.min(MAX_YEARS, Math.round(safeNum(e.target.value, 10))));
           state.revGoalYears = y; state.phaseTargetYears = y; state.projYears = y;
           if (state.autoRebalanceOnMonthEdit !== false && !state.phases.every(p => !!p.locked || !!p.monthsLocked)) {
             preserveAnchorScroll(() => autoConfigurePhases(y, getEffectivePhaseTargetTwd(), false, true, true));
@@ -6665,13 +6771,13 @@
           const f = e.target.files && e.target.files[0]; if (!f) return;
           const r = new FileReader();
           r.onload = ev => {
-            try { state = mergeStateSafely(JSON.parse(String(ev.target.result || ''))); saveState(); mIo.classList.add('hidden'); delete document.getElementById('pl-phases-grid').dataset.rendered; renderAll(); showToast('已成功還原備份檔', 'success'); }
+            try { state = mergeStateSafely(JSON.parse(String(ev.target.result || ''))); afterImportSync(); saveState(); mIo.classList.add('hidden'); delete document.getElementById('pl-phases-grid').dataset.rendered; renderAll(); showToast('已成功還原備份檔', 'success'); }
             catch (err) { showToast('檔案格式錯誤', 'error'); }
           };
           r.readAsText(f); e.target.value = '';
         });
         document.getElementById('btn-import-json').addEventListener('click', () => {
-          try { state = mergeStateSafely(JSON.parse(ioTa.value)); saveState(); mIo.classList.add('hidden'); delete document.getElementById('pl-phases-grid').dataset.rendered; renderAll(); showToast('已成功匯入設定', 'success'); }
+          try { state = mergeStateSafely(JSON.parse(ioTa.value)); afterImportSync(); saveState(); mIo.classList.add('hidden'); delete document.getElementById('pl-phases-grid').dataset.rendered; renderAll(); showToast('已成功匯入設定', 'success'); }
           catch (err) { showToast('JSON 格式不正確', 'error'); }
         });
 
@@ -6830,6 +6936,8 @@
           if (!targets.length) { showToast('無可入帳的續投標的（請確認比率與股價大於 0）', 'warning'); return; }
           const ym = dateStr.slice(0, 7);
           if ((state.transactions || []).some(t => t.note === '一鍵本月定期定額' && String(t.date).slice(0, 7) === ym) && !confirm('本月已執行過一鍵入帳，確定要重複記入一次嗎？')) return;
+          const stale = targets.filter(h => h.priceSource !== 'live').map(h => h.ticker);
+          if (stale.length && !confirm(`${stale.join('、')} 目前使用參考價而非即時價，入帳股數可能與券商不符。建議先按「更新股價匯率」或改用手動記帳輸入實際成交。仍要繼續嗎？`)) return;
           undoSnapshot = JSON.parse(JSON.stringify(state));
           state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
           let addedCount = 0;
@@ -6838,8 +6946,12 @@
             const h = state.holdings.find(x => x.id === item.id);
             if (!h || h.price <= 0) return;
             const allocTwd = m.monthlyDcaTwd * (h.ratio / denom);
-            const allocNat = h.quoteCurrency === 'USD' ? allocTwd / m.fx : allocTwd;
-            const boughtShares = allocNat / h.price;
+            const allocNat0 = h.quoteCurrency === 'USD' ? allocTwd / m.fx : allocTwd;
+            const fr = buyFee(h);
+            // 台股定期定額只能買整數股；美股複委託可買小數股
+            const boughtShares = h.quoteCurrency === 'USD' ? (allocNat0 * (1 - fr)) / h.price : Math.floor((allocNat0 * (1 - fr)) / h.price);
+            if (boughtShares <= 0) return;
+            const allocNat = h.quoteCurrency === 'USD' ? allocNat0 : round2(boughtShares * h.price * (1 + fr));
             const newShares = h.shares + boughtShares;
             if (h.shares <= 0) h.avgCost = round2(allocNat / boughtShares);
             else if (safeNum(h.avgCost, 0) > 0) h.avgCost = round2((h.avgCost * h.shares + allocNat) / newShares);
@@ -6848,7 +6960,7 @@
             state.transactions.push({
               id: makeId('tx'), date: dateStr, type: 'buy', ticker: h.ticker,
               shares: Math.round(boughtShares * 100000) / 100000, price: h.price,
-              currency: h.quoteCurrency, totalNative: round2(allocNat), note: '一鍵本月定期定額'
+              currency: h.quoteCurrency, totalNative: round2(allocNat), fx: h.quoteCurrency === 'USD' ? round2(m.fx) : 1, note: '一鍵本月定期定額'
             });
             addedCount++;
           });
@@ -6858,6 +6970,14 @@
           showToast(`已一鍵入帳 ${addedCount} 檔本月定期定額${fromCash > 0 ? `，並自現金扣除超出月薪結餘的 ${fmtDispMoney(fromCash)}` : ''}（可復原）`, 'success', performUndo);
         });
 
+        document.getElementById('btn-sync-div').addEventListener('click', async e => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = '同步中…';
+          try { await syncDividendsFromOfficial(false); syncDownstream(); renderPortfolio(); } finally { b.disabled = false; b.textContent = '同步官方股息'; }
+        });
+        document.getElementById('btn-backfill-fx').addEventListener('click', async e => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = '回填中…';
+          try { await backfillHistoricalFx(false); renderPortfolio(); } finally { b.disabled = false; b.textContent = '回填歷史匯率'; }
+        });
         document.getElementById('btn-tx-add').addEventListener('click', () => {
           const date = document.getElementById('tx-date').value || todayStr();
           const type = document.getElementById('tx-type').value;
@@ -6871,7 +6991,11 @@
           if (type === 'div' && price <= 0) { showToast('請輸入大於 0 的領息金額', 'warning'); return; }
           if (type === 'sell' && shares > h.shares + 1e-6) { showToast('賣出股數超過目前持股，請確認', 'warning'); return; }
           undoSnapshot = JSON.parse(JSON.stringify(state));
-          const totalNative = type === 'div' ? round2(price) : round2(shares * price);
+          const feeIn = safeNum((document.getElementById('tx-fee') || {}).value, 0);
+          const isUsH = h.quoteCurrency === 'USD';
+          const usTax = type === 'div' && isUsH ? round2(price * safeNum(state.usWithholdPct, 30) / 100) : 0;
+          // 買進含手續費入成本；賣出扣手續費；美股股息先扣 30% 預扣稅後才是實領
+          const totalNative = type === 'div' ? round2(price - usTax) : type === 'buy' ? round2(shares * price + feeIn) : round2(shares * price - feeIn);
           if (type === 'buy') {
             const newSh = h.shares + shares;
             if (h.shares <= 0) h.avgCost = round2(totalNative / shares);
@@ -6898,7 +7022,8 @@
             }
           }
           state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
-          state.transactions.push({ id: makeId('tx'), date, type, ticker: h.ticker, shares: type === 'div' ? 0 : shares, price, currency: h.quoteCurrency, totalNative, note: note || '手動記帳' });
+          state.transactions.push({ id: makeId('tx'), date, type, ticker: h.ticker, shares: type === 'div' ? 0 : shares, price, currency: h.quoteCurrency, totalNative, fee: type === 'div' ? 0 : feeIn, fx: isUsH ? round2(getFx()) : 1, ...(usTax > 0 ? { grossNative: round2(price), taxNative: usTax } : {}), note: note || (usTax > 0 ? `手動記帳｜美股預扣稅 ${state.usWithholdPct || 30}%` : '手動記帳') });
+          if (document.getElementById('tx-fee')) document.getElementById('tx-fee').value = '';
           document.getElementById('tx-shares').value = '';
           document.getElementById('tx-price').value = '';
           document.getElementById('tx-note').value = '';
@@ -6910,7 +7035,14 @@
           const btn = e.target.closest('[data-del-tx]'); if (!btn) return;
           const idx = parseInt(btn.dataset.delTx, 10);
           if (Array.isArray(state.transactions) && idx >= 0 && idx < state.transactions.length) {
-            state.transactions.splice(idx, 1); saveState(); renderPortfolio(); showToast('已刪除該筆交易流水帳（持股與現金均未回溯）', 'info');
+            undoSnapshot = JSON.parse(JSON.stringify(state));
+            const t = state.transactions[idx];
+            const h = state.holdings.find(x => x.ticker === t.ticker);
+            const covered = h ? ledgerCovers(h) : false;
+            state.transactions.splice(idx, 1);
+            if (h && covered) applyLedgerToHolding(h);
+            syncDownstream(); renderPortfolio();
+            showToast(covered ? `已刪除並依流水帳重算 ${t.ticker} 股數、成本與已領息（現金未回溯，可復原）` : '已刪除該筆交易（此持股未完整由流水帳涵蓋，股數未變動；現金未回溯，可復原）', 'info', performUndo);
           }
         });
 
@@ -6932,6 +7064,8 @@
             let cnt = 0;
             state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
             const parseCsv = line => { const out = []; let cur = '', q = false; for (let i = 0; i < line.length; i++) { const ch = line[i]; if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(s => s.trim()); };
+            undoSnapshot = JSON.parse(JSON.stringify(state));
+            const coveredBefore = new Set(state.holdings.filter(h => ledgerCovers(h)).map(h => h.ticker));
             const seen = new Set(state.transactions.map(t => [t.date, t.type, t.ticker, t.shares, t.price].join('|')));
             let skipped = 0;
             lines.slice(1).forEach(line => {
@@ -6943,14 +7077,349 @@
               const key = [date, tt, tk, sNum, pNum].join('|');
               if (seen.has(key)) { skipped++; return; }
               seen.add(key);
-              state.transactions.push({ id: makeId('tx'), date, type: tt, ticker: tk, shares: sNum, price: pNum, currency: curr === 'USD' ? 'USD' : 'TWD', totalNative: safeNum(tot, sNum * pNum || pNum), note: note || 'CSV匯入' });
+              state.transactions.push({ id: makeId('tx'), date, type: tt, ticker: tk, shares: tt === 'div' ? 0 : sNum, price: pNum, currency: curr === 'USD' ? 'USD' : 'TWD', totalNative: safeNum(tot, sNum * pNum || pNum), note: note || 'CSV匯入' });
               cnt++;
             });
-            saveState(); renderPortfolio();
+            // 原本由流水帳完整涵蓋的持股，匯入後直接依流水帳重算股數／成本／已領息
+            state.holdings.forEach(h => { if (coveredBefore.has(h.ticker)) applyLedgerToHolding(h); });
+            const miss = reconcileReport();
+            syncDownstream(); renderPortfolio();
+            if (miss.length) showToast(`注意：${miss.map(x => x.h.ticker).join('、')} 的持股與流水帳股數不一致，請至流水帳下方「對帳」檢查`, 'warning');
             showToast(cnt > 0 ? `已成功匯入 ${cnt} 筆交易流水帳（略過 ${skipped} 筆重複或格式錯誤）` : '未偵測到有效交易列（需含 日期,類型,代號,股數,單價,幣別）', cnt > 0 ? 'success' : 'warning');
           };
           reader.readAsText(f); e.target.value = '';
         });
+      }
+
+      // ==================== V9: USD EXCHANGE RECORDS ====================
+      // 以實際換匯紀錄建立「美元池」：美股買進依移動平均換匯成本計算台幣成本；美元股息以入帳日匯率計入池中
+      function applyExchangeCost() {
+        const ex = Array.isArray(state.fxExchanges) ? state.fxExchanges : [];
+        const txs = Array.isArray(state.transactions) ? state.transactions : [];
+        const use = state.fxUseExchangeCost !== false && ex.length > 0;
+        txs.forEach(t => {
+          if (t.currency !== 'USD') return;
+          if (t.fxSource !== '換匯成本' && safeNum(t.fx, 0) > 10) t.fxMarket = t.fx;
+          if (!use && t.fxSource === '換匯成本') { if (safeNum(t.fxMarket, 0) > 10) { t.fx = t.fxMarket; t.fxSource = '臺銀即期賣出'; } else { delete t.fx; delete t.fxSource; } }
+        });
+        const evs = [
+          ...ex.map(e => ({ d: String(e.date), k: 0, e })),
+          ...txs.filter(t => t.currency === 'USD' && !t.pending && t.type !== 'div' || (t.currency === 'USD' && t.type === 'div' && !t.pending)).map(t => ({ d: String(t.date), k: t.type === 'div' ? 1 : 2, t }))
+        ].sort((a, b) => a.d.localeCompare(b.d) || a.k - b.k);
+        let usd = 0, twd = 0, raw = 0, exUsd = 0, exTwd = 0, buyUsd = 0, buyTwd = 0, uncovered = 0;
+        evs.forEach(v => {
+          if (v.e) { const u = safeNum(v.e.usd, 0), w = safeNum(v.e.twd, 0); usd += u; twd += w; exUsd += u; exTwd += w; raw += u; return; }
+          const t = v.t, amt = safeNum(t.totalNative, 0), mkt = safeNum(t.fxMarket, 0) > 10 ? t.fxMarket : getFx();
+          if (t.type === 'div' || t.type === 'sell') { usd += amt; raw += amt; twd += amt * (safeNum(t.fx, 0) > 10 ? t.fx : mkt); return; }
+          raw -= amt;
+          const avg = usd > 0 && twd > 0 ? twd / usd : mkt;
+          const covered = Math.max(0, Math.min(usd, amt));
+          const fx = amt > 0 ? (covered * avg + (amt - covered) * mkt) / amt : mkt;
+          if (use) { t.fx = Math.round(fx * 10000) / 10000; t.fxSource = '換匯成本'; }
+          uncovered += amt - covered; buyUsd += amt; buyTwd += amt * (safeNum(t.fx, 0) > 10 ? t.fx : mkt);
+          twd -= covered * avg; usd -= covered; if (usd <= 1e-9) { usd = 0; twd = 0; }
+        });
+        state.fxPool = { usd: Math.round(raw * 100) / 100, avg: usd > 0 && twd > 0 ? twd / usd : 0, exUsd, exTwd, exAvg: exUsd > 0 ? exTwd / exUsd : 0, buyUsd, buyTwd, uncovered: Math.round(uncovered * 100) / 100 };
+        return state.fxPool;
+      }
+      function parseExchangeLines(text) {
+        const rows = [];
+        String(text || '').split(/\r?\n/).forEach(line => {
+          const c = line.split(/[,\t;]|\s{2,}/).map(x => x.trim().replace(/[NT$US$,，\s]/g, '')).filter(Boolean);
+          if (c.length < 3) return;
+          const dm = c[0].match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/); if (!dm) return;
+          const twd = safeNum(c[1], 0), usd = safeNum(c[2], 0);
+          if (twd > 0 && usd > 0) rows.push({ date: `${dm[1]}-${dm[2].padStart(2, '0')}-${dm[3].padStart(2, '0')}`, twd, usd });
+        });
+        return rows;
+      }
+      function renderFxExchangeCard() {
+        const tb = document.getElementById('tx-tbody'); if (!tb) return;
+        let host = document.getElementById('fx-ex-card');
+        if (!host) {
+          const ledgerCard = tb.closest('.card-surface'); if (!ledgerCard) return;
+          host = document.createElement('div'); host.id = 'fx-ex-card'; host.className = 'card-surface p-5 space-y-3 border-t-4 border-t-sky-600';
+          ledgerCard.after(host);
+          host.addEventListener('click', e => {
+            const del = e.target.closest('[data-del-fx]');
+            if (del) { const i = Number(del.dataset.delFx); const rm = state.fxExchanges.splice(i, 1)[0]; saveState(); renderPortfolio(); showToast(`已刪除 ${rm.date} 換匯紀錄`, 'info'); return; }
+            if (e.target.closest('#btn-fx-add')) {
+              const d = document.getElementById('fx-date').value, w = safeNum(document.getElementById('fx-twd').value, 0), u = safeNum(document.getElementById('fx-usd').value, 0);
+              if (!d || w <= 0 || u <= 0) { showToast('請填入日期、支出台幣與獲得美元', 'warning'); return; }
+              state.fxExchanges = Array.isArray(state.fxExchanges) ? state.fxExchanges : [];
+              state.fxExchanges.push({ date: d, twd: w, usd: u, note: '手動新增' }); state.fxExchanges.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+              saveState(); renderPortfolio(); showToast(`已新增換匯：NT$${w.toLocaleString()} → US$${u}（${(w / u).toFixed(4)}）`, 'success'); return;
+            }
+            if (e.target.closest('#btn-fx-paste')) {
+              const rows = parseExchangeLines(document.getElementById('fx-paste').value);
+              if (!rows.length) { showToast('看不懂貼上的內容，格式：日期,支出台幣,獲得美元（每行一筆）', 'warning'); return; }
+              state.fxExchanges = Array.isArray(state.fxExchanges) ? state.fxExchanges : [];
+              let n = 0; rows.forEach(r => { if (!state.fxExchanges.some(x => x.date === r.date && Math.abs(x.twd - r.twd) < 0.5 && Math.abs(x.usd - r.usd) < 0.005)) { state.fxExchanges.push({ ...r, note: '貼上匯入' }); n++; } });
+              state.fxExchanges.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+              saveState(); renderPortfolio(); showToast(`匯入 ${n} 筆換匯紀錄（略過重複 ${rows.length - n} 筆）`, 'success');
+            }
+          });
+          host.addEventListener('change', e => { if (e.target.id === 'fx-use-cost') { state.fxUseExchangeCost = e.target.checked; saveState(); renderPortfolio(); } });
+        }
+        const ex = Array.isArray(state.fxExchanges) ? state.fxExchanges : [];
+        const pool = applyExchangeCost(), fxNow = getFx();
+        const usH = state.holdings.filter(h => h.market === 'US');
+        const usVal = usH.reduce((s, h) => s + safeNum(h.shares, 0) * safeNum(h.price, 0), 0);
+        const fxGain = pool.buyUsd > 0 ? (fxNow - pool.buyTwd / pool.buyUsd) * usH.reduce((s, h) => s + safeNum(h.shares, 0) * safeNum(h.avgCost, 0), 0) : 0;
+        const byYear = {}; ex.forEach(e => { const y = String(e.date).slice(0, 4); byYear[y] = byYear[y] || { n: 0, twd: 0, usd: 0 }; byYear[y].n++; byYear[y].twd += safeNum(e.twd, 0); byYear[y].usd += safeNum(e.usd, 0); });
+        const rates = ex.map(e => e.twd / e.usd);
+        const warn = pool.usd < -1 ? `<div class="text-[11px] rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">美股買進比換到的美元多 US$${Math.abs(pool.usd).toFixed(2)}：可能有換匯沒記到，或有換匯前就存在的美元。缺的部分以當天臺銀匯率估算成本。</div>` : '';
+        host.innerHTML = `
+          <div class="flex flex-wrap items-start justify-between gap-2"><div><div class="text-[11px] font-bold text-sky-700">美元換匯紀錄</div><h2 class="text-base font-bold text-slate-900 mt-1">換匯成本、美元餘額與匯差</h2><p class="text-xs text-slate-500 mt-0.5">換匯只在台幣與美元間移轉，不改變可動用現金；美股買進時才依台幣成本扣現金。</p></div>
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700"><input id="fx-use-cost" type="checkbox" ${state.fxUseExchangeCost !== false ? 'checked' : ''}> 美股成本改用實際換匯匯率（XIRR 也一併使用）</label></div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div class="bg-slate-50 rounded-lg p-2"><div class="text-slate-500">換匯 ${ex.length} 筆</div><div class="font-bold num-tabular">NT$${Math.round(pool.exTwd).toLocaleString()} → US$${pool.exUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div></div>
+            <div class="bg-slate-50 rounded-lg p-2"><div class="text-slate-500">加權平均匯率</div><div class="font-bold num-tabular">${pool.exAvg ? pool.exAvg.toFixed(4) : '-'}${rates.length ? ` <span class="text-[10px] font-normal text-slate-400">（${Math.min(...rates).toFixed(2)}～${Math.max(...rates).toFixed(2)}）</span>` : ''}</div></div>
+            <div class="bg-slate-50 rounded-lg p-2"><div class="text-slate-500">美元餘額（換匯＋股息−買進）</div><div class="font-bold num-tabular ${pool.usd < -1 ? 'text-amber-700' : ''}">US$${pool.usd.toFixed(2)}</div></div>
+            <div class="bg-slate-50 rounded-lg p-2"><div class="text-slate-500">美股匯差（今日 ${fxNow.toFixed(2)}）</div><div class="font-bold num-tabular ${fxGain >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${fxGain >= 0 ? '+' : ''}NT$${Math.round(fxGain).toLocaleString()}</div></div>
+          </div>
+          ${warn}
+          <div class="text-[11px] text-slate-500">${Object.entries(byYear).map(([y, v]) => `${y} 年 ${v.n} 筆・NT$${Math.round(v.twd).toLocaleString()} → US$${v.usd.toFixed(2)}・均價 ${(v.twd / v.usd).toFixed(4)}`).join('　')}　美股持股市值 US$${usVal.toFixed(2)}</div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs items-end">
+            <div><label class="block text-[10px] font-bold text-slate-500">換匯日期</label><input id="fx-date" type="date" value="${todayStr()}" class="w-full border border-slate-300 rounded-lg px-2 py-1"></div>
+            <div><label class="block text-[10px] font-bold text-slate-500">支出台幣</label><input id="fx-twd" type="number" step="1" class="w-full border border-slate-300 rounded-lg px-2 py-1"></div>
+            <div><label class="block text-[10px] font-bold text-slate-500">獲得美元</label><input id="fx-usd" type="number" step="0.01" class="w-full border border-slate-300 rounded-lg px-2 py-1"></div>
+            <button id="btn-fx-add" type="button" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">新增換匯</button>
+            <details class="col-span-2 sm:col-span-1"><summary class="cursor-pointer text-sky-700 font-bold">批次貼上</summary><textarea id="fx-paste" rows="3" class="w-full mt-1 border border-slate-300 rounded-lg px-2 py-1 text-[11px]" placeholder="2026/11/24,32746,992"></textarea><button id="btn-fx-paste" type="button" class="mt-1 px-2 py-1 rounded-lg border border-sky-300 bg-white text-sky-700 font-bold">匯入</button></details>
+          </div>
+          <div class="overflow-x-auto custom-scroll max-h-48 overflow-y-auto"><table class="w-full text-left border-collapse text-xs num-tabular min-w-[480px]">
+            <thead class="border-b border-slate-200 text-[10px] text-slate-500 sticky top-0 bg-white"><tr><th class="py-1.5 pr-2">日期</th><th class="py-1.5 px-2 text-right">支出台幣</th><th class="py-1.5 px-2 text-right">獲得美元</th><th class="py-1.5 px-2 text-right">成交匯率</th><th class="py-1.5 px-2">備註</th><th></th></tr></thead>
+            <tbody class="divide-y divide-slate-100">${ex.length ? ex.map((e, i) => ({ e, i })).reverse().map(({ e, i }) => `<tr><td class="py-1.5 pr-2 font-semibold">${escapeHtml(e.date)}</td><td class="py-1.5 px-2 text-right">NT$${safeNum(e.twd, 0).toLocaleString()}</td><td class="py-1.5 px-2 text-right">US$${safeNum(e.usd, 0).toFixed(2)}</td><td class="py-1.5 px-2 text-right">${(e.twd / e.usd).toFixed(4)}</td><td class="py-1.5 px-2 text-slate-500 truncate max-w-[160px]">${escapeHtml(e.note || '')}</td><td class="py-1.5 pl-2 text-right"><button type="button" data-del-fx="${i}" class="text-slate-400 hover:text-rose-600 font-bold px-1.5">刪除</button></td></tr>`).join('') : '<tr><td colspan="6" class="py-4 text-center text-slate-400">尚無換匯紀錄</td></tr>'}</tbody>
+          </table></div>`;
+      }
+
+      // ==================== V8: OFFICIAL DATA SYNC & PLAN TRACKING ====================
+      function addDaysStr(ds, n) { const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+      function ledgerSharesBefore(ticker, dateStr) {
+        let sh = 0;
+        (state.transactions || []).filter(t => t.ticker === ticker && String(t.date) < dateStr).forEach(t => { if (t.type === 'buy') sh += safeNum(t.shares, 0); else if (t.type === 'sell') sh -= safeNum(t.shares, 0); });
+        return Math.max(0, sh);
+      }
+      async function fetchViaQuoteProxies(target, timeout = 8000) {
+        const ownProxy = String(state.quoteProxyUrl || '').trim(); const list = [];
+        if (/^https:\/\//.test(ownProxy)) list.push(ownProxy.includes('{url}') ? ownProxy.replace('{url}', encodeURIComponent(target)) : ownProxy + encodeURIComponent(target));
+        if (state.allowPublicQuoteProxy !== false) list.push(`https://corsproxy.io/?${encodeURIComponent(target)}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`);
+        for (const u of list) { try { const j = await fetchJsonTimeout(u, timeout); if (j) return j; } catch (e) {} }
+        return null;
+      }
+      // 台股：公開資訊觀測站股利分派（含發放日），ETF 無資料時改用證交所除權息結果
+      async function fetchTwDividends(code, sinceDate) {
+        const start = addDaysStr(sinceDate, -400);
+        const out = [];
+        const j = await fetchJsonTimeout(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockDividend&data_id=${encodeURIComponent(code)}&start_date=${start}`, 9000);
+        if (j && Array.isArray(j.data)) j.data.forEach(r => {
+          const ps = safeNum(r.CashEarningsDistribution, 0) + safeNum(r.CashStatutorySurplus, 0);
+          const stk = safeNum(r.StockEarningsDistribution, 0) + safeNum(r.StockStatutorySurplus, 0);
+          if (r.CashExDividendTradingDate && ps > 0) out.push({ exDate: String(r.CashExDividendTradingDate).slice(0, 10), payDate: r.CashDividendPaymentDate ? String(r.CashDividendPaymentDate).slice(0, 10) : '', ps: Math.round(ps * 1e6) / 1e6, src: '公開資訊觀測站股利分派' });
+          if (r.StockExDividendTradingDate && stk > 0) out.push({ stock: true, exDate: String(r.StockExDividendTradingDate).slice(0, 10), ps: stk });
+        });
+        if (!out.length) {
+          const k = await fetchJsonTimeout(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockDividendResult&data_id=${encodeURIComponent(code)}&start_date=${start}`, 9000);
+          if (k && Array.isArray(k.data)) k.data.forEach(r => { if (String(r.stock_or_cache_dividend).includes('息') && safeNum(r.stock_and_cache_dividend, 0) > 0) out.push({ exDate: String(r.date).slice(0, 10), payDate: '', payEst: addDaysStr(String(r.date).slice(0, 10), 30), ps: safeNum(r.stock_and_cache_dividend, 0), src: '證交所除權除息結果' }); });
+        }
+        if (!j && !out.length) return null;
+        return out;
+      }
+      // 美股：Yahoo 配息事件（除息日與每股金額），發放日以除息日後推估
+      async function fetchUsDividends(sym, sinceDate) {
+        const j = await fetchViaQuoteProxies(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=5y&interval=1mo&events=div`);
+        const ev = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].events && j.chart.result[0].events.dividends;
+        if (!j) return null;
+        return Object.values(ev || {}).map(d => { const ex = new Date(d.date * 1000).toISOString().slice(0, 10); return { exDate: ex, payDate: '', payEst: addDaysStr(ex, /^(VT|VTI|VOO|VXUS|BND|VWO|VEA)$/.test(sym) ? 5 : 21), ps: safeNum(d.amount, 0), src: 'Yahoo 配息事件' }; }).filter(e => e.ps > 0 && e.exDate >= addDaysStr(sinceDate, -1));
+      }
+      // 發放日已到的待發放股息轉為已入帳；發放日晚於現金基準日者同步加入現金
+      function settlePendingDividends() {
+        const today = todayStr(); let cashAdd = 0, n = 0;
+        (state.transactions || []).forEach(t => {
+          if (t.type !== 'div') return;
+          const pd = t.payDate || t.payEst || '';
+          if (t.pending && pd && pd <= today) { t.pending = false; t.note = String(t.note || '').replace('｜待發放（未計入已領息）', ''); n++; }
+          if (!t.pending && !t.cashApplied && state.divAddsCash !== false && pd && state.cashBaseDate && pd > state.cashBaseDate) {
+            const amt = safeNum(t.totalNative, 0) * (t.currency === 'USD' ? (safeNum(t.fx, 0) > 10 ? t.fx : getFx()) : 1);
+            cashAdd += amt; t.cashApplied = true;
+          }
+        });
+        if (cashAdd > 0) state.cashTotal = Math.round(safeNum(state.cashTotal, 0) + cashAdd);
+        state.holdings.forEach(h => { if ((state.transactions || []).some(t => t.type === 'div' && t.ticker === h.ticker)) h.divReceived = ledgerPosition(h.ticker).divReceived; });
+        return { n, cashAdd };
+      }
+      async function syncDividendsFromOfficial(silent) {
+        const today = todayStr();
+        state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+        let added = 0, updated = 0; const failed = [], stockDiv = [];
+        for (const h of state.holdings) {
+          if (!h.ticker) continue;
+          const lp = ledgerPosition(h.ticker);
+          const first = lp.firstBuyDate || h.firstBuyDate || '';
+          if (!first) continue;
+          const isUs = h.market === 'US' || h.quoteCurrency === 'USD';
+          let evs = null;
+          try { evs = isUs ? await fetchUsDividends(h.ticker, first) : await fetchTwDividends(String(h.ticker).replace(/\.TWO?$/i, ''), first); } catch (e) { evs = null; }
+          if (!evs) { failed.push(h.ticker); continue; }
+          const base = Math.max(0, safeNum(h.shares, 0) - lp.shares);
+          for (const ev of evs) {
+            if (ev.exDate < first && base <= 0) continue;
+            const held = Math.round((base + ledgerSharesBefore(h.ticker, ev.exDate)) * 100000) / 100000;
+            if (held <= 0) continue;
+            if (ev.stock) { stockDiv.push(`${h.ticker} ${ev.exDate}`); continue; }
+            const exist = state.transactions.find(t => t.type === 'div' && t.ticker === h.ticker && (t.exDate === ev.exDate || (!t.exDate && t.date === ev.exDate)));
+            if (exist) {
+              if (ev.payDate && exist.payDate !== ev.payDate) { exist.payDate = ev.payDate; exist.date = ev.payDate; delete exist.payEst; exist.pending = ev.payDate > today; updated++; }
+              if (exist.autoSync && exist.pending && Math.abs(safeNum(exist.sharesHeld, 0) - held) > 1e-6) {
+                const g2 = round2(held * ev.ps), t2 = isUs ? round2(g2 * safeNum(state.usWithholdPct, 30) / 100) : 0;
+                Object.assign(exist, { sharesHeld: held, price: round2(g2 - t2), totalNative: round2(g2 - t2), ...(isUs ? { grossNative: g2, taxNative: t2 } : {}) }); updated++;
+              }
+              continue;
+            }
+            const gross = round2(held * ev.ps), tax = isUs ? round2(gross * safeNum(state.usWithholdPct, 30) / 100) : 0, net = round2(gross - tax);
+            const pd = ev.payDate || ev.payEst || ev.exDate;
+            state.transactions.push({
+              id: makeId('tx'), autoSync: true, date: pd, type: 'div', ticker: h.ticker, shares: 0, price: net, currency: isUs ? 'USD' : 'TWD', totalNative: net,
+              perShare: ev.ps, sharesHeld: held, exDate: ev.exDate, ...(ev.payDate ? { payDate: ev.payDate } : { payEst: ev.payEst }),
+              ...(isUs ? { grossNative: gross, taxNative: tax } : {}), ...(pd > today ? { pending: true } : {}),
+              note: `除息日 ${ev.exDate}｜每股 ${ev.ps}｜${ev.src}${ev.payDate ? '' : '｜發放日為推估'}${isUs ? `｜美股預扣稅 ${safeNum(state.usWithholdPct, 30)}%` : ''}${pd > today ? '｜待發放（未計入已領息）' : ''}｜自動同步`
+            });
+            added++;
+          }
+        }
+        state.transactions.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const st = settlePendingDividends();
+        saveState();
+        if (!silent || added || updated || st.n) showToast(`股息同步完成：新增 ${added} 筆、更新發放日 ${updated} 筆、轉為已入帳 ${st.n} 筆${st.cashAdd > 0 ? `（現金 +${fmtDispMoney(st.cashAdd)}）` : ''}${failed.length ? `；${failed.join('、')} 暫時取不到資料` : ''}${stockDiv.length ? `；偵測到配股 ${stockDiv.join('、')}，請手動確認股數` : ''}`, failed.length ? 'warning' : 'success');
+        return { added, updated, failed };
+      }
+      // 美股交易回填成交當日美元匯率（臺灣銀行即期賣出，資料經 FinMind 取得）
+      async function backfillHistoricalFx(silent) {
+        const usTx = (state.transactions || []).filter(t => t.currency === 'USD' && !t.pending && String(t.date) <= todayStr() && !(safeNum(t.fx, 0) > 10));
+        if (!usTx.length) { if (!silent) showToast('所有美股交易都已有成交匯率', 'info'); return 0; }
+        const start = usTx.map(t => String(t.date)).sort()[0];
+        let rows = null;
+        try { const j = await fetchJsonTimeout(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanExchangeRate&data_id=USD&start_date=${addDaysStr(start, -10)}`, 10000); rows = j && Array.isArray(j.data) ? j.data : null; } catch (e) {}
+        if (!rows || !rows.length) { if (!silent) showToast('暫時取不到臺灣銀行歷史匯率，請稍後再試', 'warning'); return 0; }
+        const list = rows.map(r => ({ d: String(r.date).slice(0, 10), v: safeNum(r.spot_sell, 0) || safeNum(r.cash_sell, 0) })).filter(r => r.v > 10).sort((a, b) => a.d.localeCompare(b.d));
+        let n = 0;
+        usTx.forEach(t => { const d = String(t.date); let v = 0; for (const r of list) { if (r.d <= d) v = r.v; else break; } if (v > 10) { t.fx = v; t.fxSource = '臺銀即期賣出'; n++; } });
+        saveState();
+        if (!silent || n) showToast(`已回填 ${n} 筆美股交易的成交當日匯率`, 'success');
+        return n;
+      }
+      // 每月自動快照：同月份只保留一筆自動快照並更新為最新值
+      function autoMonthlySnapshot() {
+        const m = getPortfolioMetrics(), d = todayStr(), ym = d.slice(0, 7);
+        state.snapshots = Array.isArray(state.snapshots) ? state.snapshots : [];
+        const snap = { date: d, totalAssets: Math.round(m.totalAssets), stockTotal: Math.round(m.stockTotal), cashTotal: Math.round(m.cashTotal), monthlyDca: Math.round(m.monthlyDcaTwd), fxRate: m.fx, note: '自動月快照' };
+        const i = state.snapshots.findIndex(s => String(s.date).slice(0, 7) === ym && s.note === '自動月快照');
+        if (i >= 0) state.snapshots[i] = snap; else state.snapshots.push(snap);
+        state.snapshots.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      }
+      function setPlanBaseline() {
+        const trace = [];
+        runUnifiedSimulation({ trace });
+        const m = getPortfolioMetrics();
+        state.planBaseline = {
+          setAt: todayStr(), startYm: todayStr().slice(0, 7), real: !!state.adjustInflation, infl: getInflation(),
+          startInvested: Math.round(m.stockTotal), years: state.projYears,
+          points: trace.map(p => ({ m: p.m, inv: Math.round(p.inv), added: Math.round(p.added), cash: Math.round(p.cash) }))
+        };
+      }
+      function ymAdd(ym, k) { const [y, mo] = ym.split('-').map(Number); const d = new Date(y, mo - 1 + k, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+      function buildPlanTrackRows() {
+        const b = state.planBaseline; if (!b || !Array.isArray(b.points) || !b.points.length) return null;
+        const m = getPortfolioMetrics(), curYm = todayStr().slice(0, 7);
+        const fxOf = t => t.currency === 'USD' ? (safeNum(t.fx, 0) > 10 ? t.fx : m.fx) : 1;
+        const rows = [];
+        for (let k = 1; k <= b.points.length; k++) {
+          const ym = ymAdd(b.startYm, k - 1);
+          if (ym > curYm) break;
+          const p = b.points[k - 1];
+          const added = (state.transactions || []).filter(t => t.type === 'buy' && String(t.date).slice(0, 7) >= b.startYm && String(t.date).slice(0, 7) <= ym && safeNum(t.price, 0) > 0).reduce((s, t) => s + safeNum(t.totalNative, 0) * fxOf(t), 0);
+          let inv = null;
+          if (ym === curYm) inv = m.stockTotal;
+          else { const sn = (state.snapshots || []).filter(s => String(s.date).slice(0, 7) === ym).slice(-1)[0]; if (sn) inv = sn.stockTotal; }
+          const defl = b.real ? Math.pow(1 + safeNum(b.infl, 0), (k - 1) / 12) : 1;
+          rows.push({ ym, planAdded: p.added, actAdded: added / defl, planInv: p.inv, actInv: inv === null ? null : inv / defl });
+        }
+        const nextP = b.points[rows.length] || null;
+        const nextAmt = nextP ? Math.max(0, nextP.added - (rows.length ? b.points[rows.length - 1].added : 0)) : 0;
+        return { rows, nextAmt, nextYm: ymAdd(b.startYm, rows.length) };
+      }
+      function renderPlanTrack() {
+        const tab = document.getElementById('tab-planner'); if (!tab) return;
+        let host = document.getElementById('plan-track-card');
+        if (!host) {
+          host = document.createElement('div'); host.id = 'plan-track-card'; host.className = 'card-surface p-5 space-y-3 border-t-4 border-t-emerald-600';
+          tab.appendChild(host);
+          host.addEventListener('click', e => { if (e.target.closest('#btn-reset-baseline')) { setPlanBaseline(); saveState(); renderPlanTrack(); showToast('已以目前多階段計畫重設追蹤基準', 'success'); } });
+        }
+        const r = buildPlanTrackRows();
+        const b = state.planBaseline;
+        const head = `<div class="flex flex-wrap items-start justify-between gap-2"><div><div class="text-[11px] font-bold text-emerald-700">工具 6 · 計畫 vs. 實際追蹤</div><h2 class="text-base font-bold text-slate-900 mt-1">每月對照計畫：投入與投資部位是超前還是落後</h2><p class="text-xs text-slate-500 mt-0.5">基準建立於 ${b ? escapeHtml(b.setAt) : '-'}${b && b.real ? '（實質購買力口徑，實際值已依通膨折算）' : ''}；實際投入取自交易流水帳，投資部位取自每月自動快照</p></div><button id="btn-reset-baseline" type="button" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700">以目前計畫重設基準</button></div>`;
+        if (!r || !r.rows.length) { host.innerHTML = head + '<p class="text-xs text-slate-400">尚無追蹤資料。</p>'; return; }
+        const fmtD = d => d === null ? '-' : `<span class="${d >= 0 ? 'text-emerald-700' : 'text-rose-600'} font-bold">${d >= 0 ? '+' : ''}${fmtCompactDisp(d)}</span>`;
+        const last = r.rows[r.rows.length - 1];
+        const invGap = last.actInv === null ? null : last.actInv - last.planInv;
+        const addGap = last.actAdded - last.planAdded;
+        const status = invGap === null ? '' : invGap >= 0 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">超前計畫 ${fmtCompactDisp(invGap)}</span>` : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">落後計畫 ${fmtCompactDisp(-invGap)}</span>`;
+        host.innerHTML = head + `
+          <div class="flex flex-wrap items-center gap-2 text-xs">${status}<span class="text-slate-600">累計投入差 ${fmtD(addGap)}</span><span class="text-slate-600">・${escapeHtml(r.nextYm)} 計畫應投入約 <strong>${fmtDispMoney(r.nextAmt)}</strong>（月中扣款後再對照）</span></div>
+          <div class="overflow-x-auto custom-scroll"><table class="w-full text-left border-collapse min-w-[560px] text-xs num-tabular">
+            <thead class="border-b border-slate-200 text-[10px] text-slate-500"><tr><th class="py-1.5 pr-2">月份</th><th class="py-1.5 px-2 text-right">計畫累計投入</th><th class="py-1.5 px-2 text-right">實際累計投入</th><th class="py-1.5 px-2 text-right">差異</th><th class="py-1.5 px-2 text-right">計畫投資部位</th><th class="py-1.5 px-2 text-right">實際投資部位</th><th class="py-1.5 pl-2 text-right">差異</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">${r.rows.slice(-24).reverse().map(x => `<tr><td class="py-1.5 pr-2 font-semibold">${escapeHtml(x.ym)}</td><td class="py-1.5 px-2 text-right">${fmtDispMoney(x.planAdded)}</td><td class="py-1.5 px-2 text-right">${fmtDispMoney(x.actAdded)}</td><td class="py-1.5 px-2 text-right">${fmtD(x.actAdded - x.planAdded)}</td><td class="py-1.5 px-2 text-right">${fmtDispMoney(x.planInv)}</td><td class="py-1.5 px-2 text-right">${x.actInv === null ? '-' : fmtDispMoney(x.actInv)}</td><td class="py-1.5 pl-2 text-right">${fmtD(x.actInv === null ? null : x.actInv - x.planInv)}</td></tr>`).join('')}</tbody>
+          </table></div>
+          <p class="text-[11px] text-slate-400">計畫值為月底預估；當月實際值為即時數字，月中查看時投入較少屬正常。股價變動造成的差異不代表執行落後，請優先看「累計投入差」。</p>`;
+      }
+      async function dailyAutoSync() {
+        const today = todayStr();
+        if (state.lastAutoSyncDate === today) { autoMonthlySnapshot(); saveState(); return; }
+        try { await refreshAllMarketData(); } catch (e) {}
+        try { await syncDividendsFromOfficial(true); } catch (e) {}
+        try { await backfillHistoricalFx(true); } catch (e) {}
+        autoMonthlySnapshot();
+        state.lastAutoSyncDate = today;
+        saveState(); renderAll();
+      }
+
+      // ==================== LEDGER HELPERS (V7) ====================
+      // 由流水帳實際成交推算費率：fee = 總額 − 股數×單價
+      function calibrateFeesFromLedger() {
+        const cut = new Date(); cut.setFullYear(cut.getFullYear() - 1);
+        const act = new Set(state.holdings.filter(h => h.dcaActive !== false).map(h => h.ticker));
+        const rows = (state.transactions || []).filter(t => t.type === 'buy' && act.has(t.ticker) && new Date(t.date) >= cut && safeNum(t.shares, 0) > 0 && safeNum(t.price, 0) > 0);
+        const tw = rows.filter(t => t.currency !== 'USD'), us = rows.filter(t => t.currency === 'USD');
+        if (!tw.length && !us.length) return null;
+        const pct = list => { const g = list.reduce((s, t) => s + t.shares * t.price, 0), f = list.reduce((s, t) => s + Math.max(0, t.totalNative - t.shares * t.price), 0); return g > 0 ? Math.round(f / g * 100 * 10000) / 10000 : 0; };
+        const usFixed = us.length ? round2(us.reduce((s, t) => s + Math.max(0, t.totalNative - t.shares * t.price), 0) / us.length) : safeNum(state.usMinFeeUsd, 0);
+        return { twPct: tw.length ? pct(tw) : safeNum(state.feeTwPct, 0.1), usPct: us.length ? 0 : safeNum(state.feeUsPct, 0.3), usFixed, n: rows.length };
+      }
+      function afterImportSync() {
+        partitionHoldingsByDca();
+        if (state.fxAnchoredDca !== false) syncDcaFromNativeAnchors();
+        const eff = getEffectivePhaseTargetTwd();
+        state.goalAmount = eff;
+        if (state.autoRebalanceOnMonthEdit !== false) autoConfigurePhases(safeNum(state.phaseTargetYears, 10), eff, true, true, false, true);
+      }
+      // 依流水帳重算單一標的股數、移動平均成本（含手續費）與已領息；僅在流水帳完整涵蓋該持股時使用
+      function ledgerPosition(ticker, txs) {
+        let sh = 0, cost = 0, div = 0, first = '';
+        (txs || state.transactions || []).filter(t => t.ticker === ticker).slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(t => {
+          if (t.type === 'buy') { sh += safeNum(t.shares, 0); cost += safeNum(t.totalNative, 0); if (!first) first = t.date; }
+          else if (t.type === 'sell') { const q = Math.min(sh, safeNum(t.shares, 0)); if (sh > 0) cost -= cost * (q / sh); sh -= q; }
+          else if (t.type === 'div' && !t.pending) { div += safeNum(t.totalNative, 0); }
+        });
+        return { shares: Math.round(sh * 100000) / 100000, avgCost: sh > 0 ? round2(cost / sh) : 0, divReceived: round2(div), firstBuyDate: first };
+      }
+      function ledgerCovers(h, txs) { return Math.abs(ledgerPosition(h.ticker, txs).shares - safeNum(h.shares, 0)) < 1e-4; }
+      function applyLedgerToHolding(h) {
+        const p = ledgerPosition(h.ticker);
+        h.shares = p.shares; if (p.avgCost > 0) h.avgCost = p.avgCost; h.divReceived = p.divReceived; if (p.firstBuyDate) h.firstBuyDate = p.firstBuyDate;
+      }
+      function reconcileReport() {
+        return state.holdings.map(h => ({ h, p: ledgerPosition(h.ticker) })).filter(x => Math.abs(x.p.shares - safeNum(x.h.shares, 0)) > 1e-4);
       }
 
       // ==================== INIT ====================
@@ -6969,15 +7438,24 @@
         buildAdvancedPanel();
         bindLookThroughMeta();
         let hasSavedV6 = false; try { hasSavedV6 = !!localStorage.getItem(STORAGE_KEY); } catch (e) {}
-        if (state.autoRebalanceOnMonthEdit !== false && !hasSavedV6) {
+        // 不論是否有本機存檔，開啟時都依目前配速模式重算未鎖定階段（鎖定/鎖月階段不受影響）
+        if (state.autoRebalanceOnMonthEdit !== false) {
           autoConfigurePhases(safeNum(state.phaseTargetYears, 10), effInit, true, true, false, true);
         }
+        settlePendingDividends();
+        applyExchangeCost();
+        if (!state.cashBaseDate) state.cashBaseDate = todayStr();
+        if (!state.planBaseline) setPlanBaseline();
+        autoMonthlySnapshot();
+        saveState();
         renderAll();
         setupAutoFx();
+        if (state.autoDailySync !== false && navigator.onLine !== false) setTimeout(() => { dailyAutoSync(); }, 1200);
         if (state.holdings.length === 0 && safeNum(state.cashTotal, 0) === 0) { showToast('歡迎使用！請點右上角「備份 → 讀取 .json」匯入你的個人資料', 'info'); }
         if (state.autoUpdateFx) refreshFxRate(true);
       }
 
+      window.__dcaDebug = { getState: () => state, applyExchangeCost, syncDividendsFromOfficial, backfillHistoricalFx, settlePendingDividends, buildPlanTrackRows };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
       else init();
     })();
