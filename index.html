@@ -1205,13 +1205,18 @@
             </div>
             <div>
               <div class="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                <span>目標達成年限</span>
+                <span>我想在幾年內達標（獨立試算）</span>
                 <span id="rev-years-lbl" class="text-amber-700 num-tabular">10 年</span>
               </div>
-              <input id="rev-years-slider" type="range" min="1" max="50" step="1" class="w-full mt-2" />
+              <div class="flex items-center gap-2 mt-1">
+                <input id="rev-years-slider" type="range" min="1" max="50" step="1" class="flex-1" />
+                <input id="rev-years-input" type="number" min="1" max="50" step="1" class="w-16 rounded-lg border border-slate-300 px-2 py-1 text-sm font-bold num-tabular text-center" />
+              </div>
+              <div id="rev-years-note" class="text-[10px] text-slate-400 mt-1">只用來試算，不會改動上方工作坊的實際年限與階段。</div>
             </div>
           </div>
           <div id="rev-results-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+          <div id="rev-plan"></div>
         </div>
 
         <div class="card-surface p-5 lg:col-span-6 space-y-4">
@@ -3886,6 +3891,18 @@
           catMap.forEach(c => { const curV = c.key === '現金/定存' ? c.cur - m.cashTotal + invCash : c.cur; const dev = (curV / invTot) * 100 - safeNum(tg[c.key], 0); if (Math.abs(dev) > thr) off.push(`${c.label}${dev > 0 ? '超配' : '低配'} ${Math.abs(dev).toFixed(1)} 點`); });
           diags.push(off.length ? { cls: 'bg-amber-50 border-amber-200 text-amber-900', txt: `再平衡提醒：${off.join('、')}。建議新增資金優先投入低配類別，必要時再賣出超配部位。` } : { cls: 'bg-emerald-50 border-emerald-200 text-emerald-900', txt: '資產配置與目標偏離在門檻內，無需再平衡。' });
         }
+        {
+          const gWr = Math.max(0.5, safeNum(state.phaseWithdrawRate, 4.0)) / 100;
+          const gTarget = state.revGoalMode === 'cashflow' ? safeNum(state.revGoalValue, 50000) * 12 / gWr : safeNum(state.revGoalValue, 10000000);
+          const gYrs = Math.max(1, Math.min(MAX_YEARS, Math.round(safeNum(state.revGoalYears, 10))));
+          const gDelta = state.scenario === 'conservative' ? -2.0 : state.scenario === 'optimistic' ? 2.0 : 0.0;
+          const gp = gTarget > 0 ? computeGoalYearPlan(m, gTarget, gYrs, gDelta) : null;
+          if (gp && gp.best) {
+            const gb = gp.best;
+            if (gb.req > 0 && gb.gap > 0) diags.push({ cls: 'bg-rose-50 border-rose-200 text-rose-900', txt: `目標年限提醒：要在 ${gYrs} 年內達到 ${fmtCompactDisp(gTarget)}，每月需投入約 ${fmtDispMoney(gb.req)}（建議配置「${gb.label}」），比薪資結餘 ${fmtDispMoney(gp.capacity)} 多 ${fmtDispMoney(gb.gap)}。只投結餘約需 ${fmtYm(gb.hitMo)}。詳見規劃頁工具 4。` });
+            else diags.push({ cls: 'bg-emerald-50 border-emerald-200 text-emerald-900', txt: `目標年限檢查：照目前薪資結餘與庫存，可在 ${gYrs} 年內達到 ${fmtCompactDisp(gTarget)}（約 ${fmtYm(gb.hitMo)}）。` });
+          }
+        }
         document.getElementById('ov-diagnostics').innerHTML = diags.map(d => `<div class="px-3 py-2 rounded-xl border text-xs font-medium ${d.cls}">${d.txt}</div>`).join('');
 
         // Render ETF Look-Through Exposure
@@ -4671,7 +4688,7 @@
 
         if (!keepCustomMonths) {
           const y = Math.max(1, Math.min(MAX_YEARS, Math.round(targetYears)));
-          state.phaseTargetYears = y; state.projYears = y; state.revGoalYears = y;
+          state.phaseTargetYears = y; state.projYears = y;
         }
         if (state.phaseTargetMode !== 'cashflow') state.phaseTargetAsset = targetAssetTwd;
         state.goalAmount = targetAssetTwd;
@@ -4874,7 +4891,6 @@
 
         state.phaseTargetYears = newYrs;
         state.projYears = newYrs;
-        state.revGoalYears = newYrs;
         saveState();
 
         // Update months input values in-place so focus inside active inputs is never lost
@@ -4947,6 +4963,157 @@
             <button type="button" data-taper-amt="${o.a1}" data-taper-h="${o.H}" class="btn-pl-apply-taper mt-1 px-2.5 py-1 rounded-lg ${rec ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-700 hover:bg-slate-800'} text-white text-[11px] font-bold transition">套用第 1 段為目前月扣款</button>
           </div>`;
         }).join('');
+      }
+
+
+      // ===== 目標年限反推：依現有庫存＋預期報酬，推算各配置所需月投入、缺口與所需報酬率 =====
+      // 假設：現有全部持股（含家人代操）照各自預期報酬成長；可動用現金現在依配置投入；之後每月投入 X（每年依增額率調整）。
+      function goalSimFv(m, wMap, months, delta, monthly) {
+        const n = Math.max(1, Math.round(months));
+        const wSum = Object.values(wMap).reduce((s, w) => s + w, 0) || 1;
+        const dry = Math.max(0, m.dryPowder);
+        const rCash = Math.pow((1 + Math.max(0, safeNum(state.cashYield, 2) / 100)) / (1 + getInflation()), 1 / 12) - 1;
+        let tot = 0;
+        m.holdings.forEach(h => {
+          const r = holdingRealMo(h, delta), w = (wMap[h.id] || 0) / wSum;
+          let v = h.valTwd + (w > 0 ? dry * w * (1 - buyFee(h, true)) : 0);
+          const f = 1 - buyFee(h);
+          for (let k = 1; k <= n; k++) v = v * (1 + r) + (w > 0 ? monthly * growthAt(k) * w * f : 0);
+          tot += v;
+        });
+        if (state.goalIncludeCash) tot += Math.max(0, m.cashTotal - dry) * Math.pow(1 + rCash, n);
+        return tot;
+      }
+      function goalRequiredMonthly(m, wMap, target, years, delta) {
+        if (!Object.keys(wMap).length) return requiredDcaBlended(m, target, years, delta, getInflation(), !!state.goalIncludeCash);
+        const n = Math.max(1, Math.round(years * 12));
+        const A = goalSimFv(m, wMap, n, delta, 0), B = goalSimFv(m, wMap, n, delta, 1) - A;
+        return A >= target ? 0 : (B > 0 ? (target - A) / B : 0);
+      }
+      function goalHitMonth(m, wMap, delta, monthly, target) {
+        const MAXM = MAX_YEARS * 12;
+        if (goalSimFv(m, wMap, MAXM, delta, monthly) < target) return null;
+        let lo = 1, hi = MAXM;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (goalSimFv(m, wMap, mid, delta, monthly) >= target) hi = mid; else lo = mid + 1; }
+        return lo;
+      }
+      function computeGoalYearPlan(m, target, years, baseDelta) {
+        const n = Math.max(1, Math.round(years * 12));
+        const capacity = Math.max(0, safeNum(state.monthlySalarySurplus, 0));
+        const isEtf = h => /ETF/i.test(h.subType || '') || /ETF/i.test(h.name || '') || /^00\d{2,4}[A-Z]?\.TWO?$/.test(h.ticker || '') || ['VT', 'VTI', 'VOO', 'QQQM', 'SMH'].includes(h.ticker);
+        const modes = ['current', 'core-etf', 'balanced', 'growth', 'ai-focus', 'income', 'all-weather'];
+        const seen = new Set();
+        const cands = [];
+        modes.forEach(mode => {
+          const sm = computeSmartStageWeights(mode);
+          const wMap = {};
+          let wSum = 0;
+          sm.items.forEach(it => { const w = Math.max(0, it.normPct); if (w > 0) { wMap[it.holding.id] = w; wSum += w; } });
+          if (wSum <= 0) return;
+          const key = Object.keys(wMap).sort().map(k => `${k}:${(wMap[k] / wSum).toFixed(3)}`).join('|');
+          if (seen.has(key)) return;
+          seen.add(key);
+          let cagr = 0, single = 0, maxSingle = 0;
+          sm.items.forEach(it => { const w = (wMap[it.holding.id] || 0) / wSum; cagr += w * safeSignedNum(it.holding.cagr, 8.5); if (!isEtf(it.holding)) { single += w; maxSingle = Math.max(maxSingle, w); } });
+          const A = goalSimFv(m, wMap, n, baseDelta, 0);
+          const B = goalSimFv(m, wMap, n, baseDelta, 1) - A;
+          const req = A >= target ? 0 : (B > 0 ? (target - A) / B : Infinity);
+          const hitMo = goalHitMonth(m, wMap, baseDelta, capacity, target);
+          // 只靠薪資結餘、不加錢時，整體報酬每年需再高幾個百分點才能如期達標
+          let needDelta = null;
+          if (req > capacity) {
+            let lo = baseDelta, hi = baseDelta + 40;
+            if (goalSimFv(m, wMap, n, hi, capacity) >= target) {
+              for (let it = 0; it < 40; it++) { const mid = (lo + hi) / 2; if (goalSimFv(m, wMap, n, mid, capacity) >= target) hi = mid; else lo = mid; }
+              needDelta = hi - baseDelta;
+            }
+          } else needDelta = 0;
+          const concentrated = single > 0.4 + 1e-9 || maxSingle > 0.25 + 1e-9;
+          cands.push({ mode, label: ALLOC_MODE_LABELS[mode] || mode, wMap, cagr, single, maxSingle, concentrated, req, gap: req - capacity, hitMo, needDelta, items: sm.items.filter(it => (wMap[it.holding.id] || 0) > 0).map(it => ({ h: it.holding, w: (wMap[it.holding.id] || 0) / wSum })) });
+        });
+        // 建議：個股合計不超過 40%、單一個股不超過 25% 的配置中，所需月投入最低者（避免為了少投錢而過度集中）
+        const ok = cands.filter(c => !c.concentrated);
+        const pool = ok.length ? ok : cands;
+        const best = pool.reduce((b, c) => (!b || c.req < b.req ? c : b), null);
+        const cheapest = cands.reduce((b, c) => (!b || c.req < b.req ? c : b), null);
+        const cur = cands.find(c => c.mode === 'current') || null;
+        return { n, years, target, capacity, cands, best, cheapest, cur };
+      }
+      function fmtYm(months) {
+        if (months == null) return `超過 ${MAX_YEARS} 年`;
+        const y = Math.floor(months / 12), mo = months % 12;
+        return y > 0 ? `${y} 年${mo ? ` ${mo} 個月` : ''}` : `${mo} 個月`;
+      }
+      function renderGoalYearPlan(m, target, years, baseDelta, ws) {
+        const box = document.getElementById('rev-plan');
+        if (!box) return null;
+        const r = computeGoalYearPlan(m, target, years, baseDelta);
+        if (!r.cands.length) { box.innerHTML = '<div class="text-xs text-slate-400">尚無續投標的，無法推算配置。</div>'; return r; }
+        const fam = m.holdings.filter(h => h.familyManaged);
+        const famVal = fam.reduce((s, h) => s + h.valTwd, 0);
+        const b = r.best;
+        const stepUp = safeNum(state.stepUpRate, 0);
+        const curDca = m.monthlyDcaTwd;
+        let head;
+        if (b.req <= 0) {
+          head = `<div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>✅ 不用再加錢也能在 ${years} 年內達標。</strong>現有部位加上可動用現金依「${escapeHtml(b.label)}」投入，${years} 年後即可到 ${fmtCompactDisp(target)}。</div>`;
+        } else if (b.gap <= 0) {
+          head = `<div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>✅ 目前薪資結餘就夠了。</strong>${years} 年達標每月需投入 <strong>${fmtDispMoney(b.req)}</strong>，薪資結餘 ${fmtDispMoney(r.capacity)} 已足夠（多出 ${fmtDispMoney(-b.gap)}）。照這個速度約 <strong>${fmtYm(b.hitMo)}</strong> 達標。</div>`;
+        } else {
+          const nd = b.needDelta;
+          head = `<div class="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1">
+            <div class="text-sm font-extrabold">每月還要多投入 ${fmtDispMoney(b.gap)}</div>
+            <div>要在 <strong>${years} 年</strong>內達到 ${fmtCompactDisp(target)}，用建議配置「${escapeHtml(b.label)}」每月需投入 <strong>${fmtDispMoney(b.req)}</strong>${stepUp > 0 ? `（之後每年增加 ${stepUp}%）` : ''}；目前薪資結餘只有 ${fmtDispMoney(r.capacity)}。</div>
+            <div class="text-rose-800/90">如果每月只投入薪資結餘：約要 <strong>${fmtYm(b.hitMo)}</strong> 才會達標${nd != null ? `；想如期達標，整體年化報酬每年需再高 <strong>${nd.toFixed(1)} 個百分點</strong>（新投入配置需約 ${(b.cagr + baseDelta + nd).toFixed(1)}%），${nd > 3 ? '不建議靠提高報酬來補' : '風險偏高'}` : '；單靠提高報酬無法補足'}。</div>
+            ${curDca > r.capacity ? `<div class="text-rose-800/90">目前月扣款 ${fmtDispMoney(curDca)} 高於結餘，多出的部分是在用可動用現金，這裡已把那筆現金算成現在就投入，所以不能再重複計算。</div>` : ''}
+          </div>`;
+        }
+        // 與上方工作坊的階段計畫對照：同一年限、同一目標時，說明兩邊結果為何不同
+        if (ws && Math.abs(ws.totMo - r.n) < 12 && Math.abs(ws.effTarget - target) < 1) {
+          const wsOk = ws.evalBase >= ws.effTarget;
+          const toolOk = b.req <= 0 || b.gap <= 0;
+          if (wsOk !== toolOk) {
+            const unl = state.phases.map((p, i) => ({ p, i })).filter(x => !x.p.locked);
+            const modes = unl.map(x => `階段${x.i + 1}「${ALLOC_MODE_LABELS[x.p.allocMode || 'balanced'] || x.p.allocMode}」`).join('、');
+            const sameMode = unl.length && unl.every(x => (x.p.allocMode || 'balanced') === b.mode);
+            head += `<div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+              <div><strong>和上方工作坊結果不同：</strong>工作坊目前的階段計畫 ${(ws.totMo / 12).toFixed(1)} 年後預估 ${fmtCompactDisp(ws.evalBase)}，${wsOk ? `已達標（超出 ${fmtCompactDisp(ws.evalBase - ws.effTarget)}）` : `還差 ${fmtCompactDisp(ws.effTarget - ws.evalBase)}`}。</div>
+              <div>原因：${sameMode ? '' : `① 配置不同：工作坊未鎖定的階段用 ${escapeHtml(modes)}，這裡算的是「${escapeHtml(b.label)}」，預期年化 ${b.cagr.toFixed(1)}%。`}${sameMode ? '①' : '②'} 這裡把可動用現金算成現在一次投入，工作坊是照各階段金額分批投入，複利時間比較短。</div>
+              ${!sameMode && unl.length ? `<div>想讓工作坊照這個配置走，按下方「${escapeHtml(b.label)}」的「套用到未鎖定階段」即可（已鎖定的階段不會變）。</div>` : ''}
+            </div>`;
+          }
+        }
+        const sorted = [...r.cands].sort((x, y) => x.req - y.req);
+        const rows = sorted.map(c => {
+          const isBest = c === b, isCur = c.mode === 'current';
+          const top = [...c.items].sort((x, y) => y.w - x.w).slice(0, 4).map(it => `${escapeHtml((it.h.ticker || it.h.name).replace(/\.TWO?$/, ''))} ${(it.w * 100).toFixed(0)}%`).join('・');
+          const reqTxt = c.req <= 0 ? '已可達標' : `${fmtDispMoney(c.req)}/月`;
+          const gapTxt = c.req <= 0 ? '' : c.gap > 0 ? `<span class="text-rose-700">多 ${fmtDispMoney(c.gap)}</span>` : `<span class="text-emerald-700">結餘已足夠</span>`;
+          return `<div class="rounded-lg border ${isBest ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'} p-2.5 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-800">${escapeHtml(c.label)}${isBest ? ' <span class="text-emerald-700">（建議）</span>' : ''}${isCur ? ' <span class="text-indigo-700">（目前）</span>' : ''}</span>
+              <span class="text-xs font-extrabold num-tabular text-slate-900">${reqTxt}</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-500 num-tabular">
+              <span>預期年化 ${c.cagr.toFixed(1)}% · 個股 ${(c.single * 100).toFixed(0)}%${c.concentrated ? ' <span class="text-amber-700 font-bold">集中度高</span>' : ''}</span>
+              <span>${gapTxt}</span>
+            </div>
+            <div class="text-[11px] text-slate-500">${top}</div>
+            <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>只投結餘：${fmtYm(c.hitMo)}達標</span>
+              ${isCur ? '' : `<button type="button" data-goal-mode="${c.mode}" class="px-2 py-0.5 rounded-md ${isBest ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-700 hover:bg-slate-800'} text-white text-[10px] font-bold">套用到未鎖定階段</button>`}
+            </div>
+          </div>`;
+        }).join('');
+        const note = `可動用現金 ${fmtCompactDisp(Math.max(0, m.dryPowder))} 視為現在依配置投入（不動用預備金${m.dipRes > 0 ? '與逢低保留金' : ''}）；現有持股照各自預期報酬成長${fam.length ? `，家人代操 ${fam.length} 檔（${fmtCompactDisp(famVal)}）只算成長、不列入配置` : ''}。${state.adjustInflation ? '金額皆為今日幣值（已扣通膨）。' : ''}${b !== r.cheapest && r.cheapest.req < b.req ? `「${escapeHtml(r.cheapest.label)}」所需金額最低，但個股合計 ${(r.cheapest.single * 100).toFixed(0)}%、單一個股最高 ${(r.cheapest.maxSingle * 100).toFixed(0)}%，超過建議上限（合計 40%、單檔 25%），所以不列為建議。` : ''}`;
+        box.innerHTML = `
+          <div class="pt-3 border-t border-slate-100 space-y-2.5">
+            <div class="text-xs font-bold text-slate-800">依現有庫存推算：${years} 年達標的配置與月投入</div>
+            ${head}
+            <div class="grid grid-cols-1 gap-2">${rows}</div>
+            <div class="text-[10px] text-slate-400 leading-relaxed">${note}</div>
+          </div>`;
+        return r;
       }
 
       function renderPlanner() {
@@ -5363,6 +5530,11 @@
         setEl('rev-val-input', fmtNum(twdToDisp(state.revGoalValue)));
         document.getElementById('rev-years-slider').value = state.revGoalYears;
         document.getElementById('rev-years-lbl').textContent = `${state.revGoalYears} 年`;
+        setEl('rev-years-input', state.revGoalYears);
+        {
+          const wsYrs = totMo / 12;
+          document.getElementById('rev-years-note').textContent = `只用來試算，不會改動上方工作坊的實際年限（目前 ${Number.isInteger(wsYrs) ? wsYrs : wsYrs.toFixed(1)} 年）與階段。`;
+        }
 
         const wr = Math.max(0.5, safeNum(state.phaseWithdrawRate, 4.0)) / 100;
         const targetTwd = isRevCf ? (safeNum(state.revGoalValue, 50000) * 12 / wr) : safeNum(state.revGoalValue, 10000000);
@@ -5371,8 +5543,10 @@
           { lbl: '基準預期', rate: m.weightedActiveCagr, cls: 'bg-indigo-50/70 border-indigo-200 text-indigo-900' },
           { lbl: '樂觀情境', rate: m.weightedActiveCagr + 2, cls: 'bg-emerald-50/70 border-emerald-200 text-emerald-900' }
         ];
+        const revCurW = {};
+        computeSmartStageWeights('current').items.forEach(it => { if (it.normPct > 0) revCurW[it.holding.id] = it.normPct; });
         document.getElementById('rev-results-grid').innerHTML = revScens.map(sc => {
-          const req = Math.ceil(requiredDcaBlended(m, targetTwd, state.revGoalYears, sc.rate - m.weightedActiveCagr, inflation, !!state.goalIncludeCash) / 100) * 100;
+          const req = Math.ceil(goalRequiredMonthly(m, revCurW, targetTwd, state.revGoalYears, sc.rate - m.weightedActiveCagr) / 100) * 100;
           return `
             <div class="rounded-xl border p-3 ${sc.cls} flex flex-col justify-between gap-2 num-tabular">
               <div>
@@ -5383,6 +5557,7 @@
             </div>
           `;
         }).join('');
+        renderGoalYearPlan(m, targetTwd, state.revGoalYears, scenDelta, { evalBase, effTarget, totMo });
 
         // Tool 5: Dip-Buy & Broker Checklist
         const dipPct = safeNum(state.dipReservePct, 30);
@@ -6370,7 +6545,7 @@
                 });
                 const totM = state.phases.reduce((s, p) => s + Math.max(1, Math.round(safeNum(p.months, 1))), 0);
                 const totY = Math.max(1, Math.min(MAX_YEARS, Math.round(totM / 12)));
-                state.phaseTargetYears = totY; state.projYears = totY; state.revGoalYears = totY;
+                state.phaseTargetYears = totY; state.projYears = totY;
                 delete document.getElementById('pl-phases-grid').dataset.rendered;
                 syncDownstream(); renderPlanner();
                 showToast(`已額外追加階段 ${state.phases.length}（+${addMo} 個月），總年限更新為 ${state.phaseTargetYears} 年`, 'info', null, 'add-phase');
@@ -6411,7 +6586,7 @@
 
           const newTotMo = state.phases.reduce((s, p) => s + Math.max(1, Math.round(safeNum(p.months, 1))), 0);
           const newTotY = Math.max(1, Math.min(MAX_YEARS, Math.round(newTotMo / 12)));
-          state.phaseTargetYears = newTotY; state.projYears = newTotY; state.revGoalYears = newTotY;
+          state.phaseTargetYears = newTotY; state.projYears = newTotY;
 
           delete document.getElementById('pl-phases-grid').dataset.rendered;
           syncDownstream(); renderPlanner();
@@ -6536,7 +6711,7 @@
             } else {
               p.months = rawMo;
               const totY = Math.max(1, Math.min(MAX_YEARS, Math.round(state.phases.reduce((s, x) => s + safeNum(x.months, 12), 0) / 12)));
-              state.phaseTargetYears = totY; state.projYears = totY; state.revGoalYears = totY;
+              state.phaseTargetYears = totY; state.projYears = totY;
             }
             syncDownstream({ skipAutoHorizon: true }); renderPlanner();
           } else if (f === 'monthlyAmt') {
@@ -6641,7 +6816,7 @@
               });
             }
             const totY = Math.max(1, Math.min(MAX_YEARS, Math.round(state.phases.reduce((s, x) => s + safeNum(x.months, 12), 0) / 12)));
-            state.phaseTargetYears = totY; state.projYears = totY; state.revGoalYears = totY;
+            state.phaseTargetYears = totY; state.projYears = totY;
             delete plGrid.dataset.rendered; syncDownstream(); renderPlanner();
           } else if (ap) {
             const p = state.phases[parseInt(ap.dataset.plApply, 10)];
@@ -6694,10 +6869,15 @@
         });
         document.getElementById('rev-years-slider').addEventListener('input', e => {
           const y = Math.max(1, Math.min(MAX_YEARS, Math.round(safeNum(e.target.value, 10))));
-          state.revGoalYears = y; state.phaseTargetYears = y; state.projYears = y;
-          if (state.autoRebalanceOnMonthEdit !== false && !state.phases.every(p => !!p.locked || !!p.monthsLocked)) {
-            preserveAnchorScroll(() => autoConfigurePhases(y, getEffectivePhaseTargetTwd(), false, true, true));
-          } else { saveState(); renderPlanner(); }
+          // 工具 4 的年限獨立設定：只試算「想在幾年達標要多投多少」，不改動工作坊的實際年限與階段
+          state.revGoalYears = y;
+          saveState(); preserveAnchorScroll(() => renderPlanner());
+        });
+        document.getElementById('rev-years-input').addEventListener('input', e => {
+          const v = parseInt(e.target.value, 10);
+          if (!(v >= 1 && v <= MAX_YEARS)) return;
+          state.revGoalYears = v;
+          saveState(); preserveAnchorScroll(() => renderPlanner());
         });
         document.getElementById('rev-results-grid').addEventListener('click', e => {
           const btn = e.target.closest('[data-apply-rev]');
@@ -6705,6 +6885,17 @@
           const twd = safeNum(btn.dataset.applyRev, 0);
           state.monthlyDca = state.monthlyCurrency === 'USD' ? round2(twd / getFx()) : twd;
           syncDownstream({ fromRatios: true }); renderPlanner(); showToast(`已套用目標反推金額 ${fmtDispMoney(twd)}/月`, 'success');
+        });
+        document.getElementById('rev-plan').addEventListener('click', e => {
+          const btn = e.target.closest('[data-goal-mode]');
+          if (!btn) return;
+          const mode = btn.dataset.goalMode;
+          const idxs = state.phases.map((p, i) => i).filter(i => !state.phases[i].locked);
+          if (!idxs.length) { showToast('所有階段皆已鎖定，請先解鎖要調整的階段', 'warning'); return; }
+          idxs.forEach(i => { state.phases[i].allocMode = mode; });
+          const pe = document.getElementById('pl-phases-grid'); if (pe) delete pe.dataset.rendered;
+          autoConfigurePhases(state.phaseTargetYears, getEffectivePhaseTargetTwd(), true, true, false, false);
+          showToast(`已把「${ALLOC_MODE_LABELS[mode] || mode}」套用到 ${idxs.length} 個未鎖定階段（已鎖定階段不變）`, 'success');
         });
         document.getElementById('dip-pct-slider').addEventListener('input', e => preserveAnchorScroll(() => { state.dipReservePct = safeNum(e.target.value, 30); syncDownstream(); renderPlanner(); }));
         document.getElementById('btn-copy-action').addEventListener('click', () => {
@@ -6721,7 +6912,7 @@
         document.querySelectorAll('.scen-btn').forEach(b => b.addEventListener('click', () => { state.scenario = b.dataset.scen; syncDownstream(); renderProjection(); }));
         document.getElementById('sim-years-slider').addEventListener('input', e => {
           const y = parseInt(e.target.value, 10) || 10;
-          state.projYears = y; state.phaseTargetYears = y; state.revGoalYears = y;
+          state.projYears = y; state.phaseTargetYears = y;
           if (state.simSourceMode === 'phases' && state.autoRebalanceOnMonthEdit !== false) {
             preserveAnchorScroll(() => autoConfigurePhases(y, getEffectivePhaseTargetTwd(), false, true, true));
           } else { saveState(); }
